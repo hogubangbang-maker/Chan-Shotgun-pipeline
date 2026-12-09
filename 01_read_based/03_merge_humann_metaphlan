@@ -1,6 +1,6 @@
 #!/bin/bash
 # === 03 샘플별 결과를 샘플 × feature 표로 병합 ===
-# Output: $PROJECT/00_shared/01_profiling/merged/
+# Output: $PROJECT/01_read_based/merged/
 #   metaphlan_merged.tsv
 #   humann_{genefamilies,pathabundance,pathcoverage}.tsv        (RPK / 원본 단위)
 #   humann_{genefamilies,pathabundance}_cpm.tsv                 (CPM 정규화)
@@ -11,7 +11,7 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 source "$REPO/config.sh"
 : "${PROJECT:?ERROR: export PROJECT=/path/to/project}"
 
-P=$PROJECT/00_shared/013_profiling
+P=$PROJECT/01_read_based
 OUT=$P/merged
 mkdir -p "$OUT"
 activate_env "$ENV_HUMANN"
