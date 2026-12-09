@@ -1,8 +1,8 @@
 #!/bin/bash
-# === 02 Host removal: bowtie2 vs 돼지 genome (샘플 병렬) ===
+# === 00-02 Host removal: bowtie2 vs 돼지 genome (샘플 병렬) ===
 # 두 mate가 모두 host에 붙지 않은 pair만 남김 (samtools -f 12)
-# Input:  $PROJECT/00_shared/01_read_qc/fastp/<SAMPLE>_R{1,2}.fastp.fastq.gz
-# Output: $PROJECT/00_shared/01_read_qc/host_removal/<SAMPLE>_clean_R{1,2}.fastq.gz
+# Input:  $PROJECT/00_readQC/fastp/<SAMPLE>_R{1,2}.fastp.fastq.gz
+# Output: $PROJECT/00_readQC/host_removal/<SAMPLE>_clean_R{1,2}.fastq.gz
 
 set -eo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,8 +15,8 @@ JOBS=${JOBS:-4}                   # 동시에 처리할 샘플 수
 BT2_THREADS=${BT2_THREADS:-12}    # 샘플당 bowtie2 thread
 BT2_OPTS=${BT2_OPTS:---sensitive}
 
-export IN_DIR=$PROJECT/00_shared/01_read_qc/fastp
-export OUT_DIR=$PROJECT/00_shared/01_read_qc/host_removal
+export IN_DIR=$PROJECT/00_readQC/fastp
+export OUT_DIR=$PROJECT/00_readQC/host_removal
 export HOST_BT2_IDX BT2_THREADS BT2_OPTS
 mkdir -p "$OUT_DIR"
 activate_env "$ENV_BOWTIE2"
