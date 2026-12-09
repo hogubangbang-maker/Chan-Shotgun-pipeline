@@ -1,8 +1,9 @@
 #!/bin/bash
 # === 02 HUMAnN: 기능 profile (샘플 병렬) ===
 # R1+R2를 합쳐 입력 (HUMAnN은 단일 파일 입력). MetaPhlAn은 HUMAnN이 내부에서 실행
-# Input:  $PROJECT/00_shared/01_read_qc/host_removal/<SAMPLE>_clean_R{1,2}.fastq.gz
-# Output: $PROJECT/00_shared/03_profiling/humann/<SAMPLE>/<SAMPLE>_{genefamilies,pathabundance,pathcoverage}.tsv
+# (01_metaphlan.sh 와는 독립 — taxonomy는 01, 기능은 02)
+# Input:  $PROJECT/00_readQC/host_removal/<SAMPLE>_clean_R{1,2}.fastq.gz
+# Output: $PROJECT/01_read_based/humann/<SAMPLE>/<SAMPLE>_{genefamilies,pathabundance,pathcoverage}.tsv
 
 set -eo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -13,8 +14,8 @@ JOBS=${JOBS:-2}              # 동시에 처리할 샘플 수 (메모리 때문�
 THREADS=${THREADS:-12}       # 샘플당 thread
 MIN_DISK_GB=${MIN_DISK_GB:-50}
 
-export IN_DIR=$PROJECT/00_shared/01_read_qc/host_removal
-export OUT_BASE=$PROJECT/00_shared/03_profiling/humann
+export IN_DIR=$PROJECT/00_readQC/host_removal
+export OUT_BASE=$PROJECT/01_read_based/humann
 export TMP_BASE=$OUT_BASE/_combined_tmp
 export HUMANN_DB_OPTS THREADS MIN_DISK_GB
 mkdir -p "$OUT_BASE" "$TMP_BASE"
