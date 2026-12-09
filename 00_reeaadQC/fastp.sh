@@ -1,8 +1,8 @@
 #!/bin/bash
-# === 01 fastp: Illumina read trimming (샘플 병렬) ===
+# === 00-01 fastp: Illumina read trimming (샘플 병렬) ===
 # 사전: conda activate fastp
-# Input:  $PROJECT/00_input/reads/<SAMPLE>_R{1,2}.fastq.gz
-# Output: $PROJECT/00_shared/01_read_qc/fastp/<SAMPLE>_R{1,2}.fastp.fastq.gz (+ .json .html .log)
+# Input:  $PROJECT/input/reads/<SAMPLE>_R{1,2}.fastq.gz
+# Output: $PROJECT/00_readQC/fastp/<SAMPLE>_R{1,2}.fastp.fastq.gz (+ .json .html .log)
 
 set -eo pipefail
 : "${PROJECT:?ERROR: export PROJECT=/path/to/project}"
@@ -10,8 +10,8 @@ JOBS=${JOBS:-8}          # 동시에 처리할 샘플 수
 THREADS=${THREADS:-4}    # 샘플당 thread
 MIN_LEN=${MIN_LEN:-50}   # 이보다 짧은 read 제거
 
-export IN_DIR=$PROJECT/00_input/reads
-export OUT_DIR=$PROJECT/00_shared/01_read_qc/fastp
+export IN_DIR=$PROJECT/input/reads
+export OUT_DIR=$PROJECT/00_readQC/fastp
 export THREADS MIN_LEN
 mkdir -p "$OUT_DIR"
 
