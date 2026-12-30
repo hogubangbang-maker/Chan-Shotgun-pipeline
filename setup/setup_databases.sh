@@ -21,8 +21,13 @@
 # =============================================================================
 set -eo pipefail
 SETUP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# config.sh 를 위로 올라가며 찾는다.
+# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
+# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
+_cfg=$SETUP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($SETUP_DIR=$$SETUP_DIR)" >&2; exit 1; }
 # shellcheck disable=SC1091
-source "$SETUP_DIR/../config.sh"
+source "$_cfg/config.sh"
 
 CMD=${1:-check}
 
@@ -74,7 +79,7 @@ do_check () {
             note "bash setup/setup_databases.sh host <genome.fa> <이름>"
         fi
     else
-        note "숙주 index : HOST_BT2_IDX 가 비어 있음 → 01 단계를 건너뜁니다"
+        note "숙주 index : HOST_BT2_IDX 가 비어 있음 → 04_host_removal 을 건너뜁니다"
         note "             (환경 시료면 정상. 숙주가 있으면 config.sh 에서 지정)"
     fi
 
@@ -110,7 +115,7 @@ do_vfdb () {
 
     # 주석 파서가 헤더를 읽으므로 .faa 를 풀어서 남긴다.
     # VFDB 헤더에는 latin-1 문자가 섞여 있다 (저자명 등). 변환하지 않고 그대로 둔다 —
-    # 08_percell.py 가 encoding='latin-1' 로 읽는다.
+    # 07_percell.py 가 encoding='latin-1' 로 읽는다.
     if [ ! -s "$VFDB_FAA" ]; then
         log "압축 해제 -> $VFDB_FAA"
         zcat "$gz" > "$VFDB_FAA.tmp" && mv "$VFDB_FAA.tmp" "$VFDB_FAA"

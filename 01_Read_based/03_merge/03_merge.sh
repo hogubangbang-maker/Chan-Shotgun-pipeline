@@ -1,13 +1,13 @@
 #!/bin/bash
 # =============================================================================
-#  04  Merge — 샘플별 결과를 "샘플 x feature" 표로 합친다
+#  01_Read_based/03_merge  Merge — 샘플별 결과를 "샘플 x feature" 표로 합친다
 #
 #  env 를 번갈아 켜지 않고 각 env 의 실행 파일을 직접 부른다
 #  (merge_metaphlan_tables.py 는 metaphlan env, humann_* 는 humann env 에 있다).
 #
-#  입력 : 02_metaphlan/profiles/*_profile.tsv
-#         03_humann/humann/<SAMPLE>/<SAMPLE>_*.tsv
-#  출력 : 04_merge/tables/
+#  입력 : 01_metaphlan/profiles/*_profile.tsv
+#         02_humann/humann/<SAMPLE>/<SAMPLE>_*.tsv
+#  출력 : 03_merge/tables/
 #    분류 (MetaPhlAn)
 #      metaphlan_merged.tsv                 전 수준 통합 (relative abundance, %)
 #      metaphlan_{species,genus,phylum}.tsv  수준별로 자른 것
@@ -18,15 +18,20 @@
 #    KEGG
 #      ko_rpk.tsv   ko_cpm.tsv   ko_cpm_unstratified.tsv
 #
-#  실행 : bash 04_merge/04_merge.sh
+#  실행 : bash 01_Read_based/03_merge/03_merge.sh
 #
 #  단위: HUMAnN 은 CPM 을 주 단위로 쓴다 (리드 깊이 보정).
-#        세포당 카피수(copies/cell)가 필요하면 07_microbecensus → 08_percell.
+#        세포당 카피수(copies/cell)가 필요하면 06_microbecensus → 07_percell.
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# config.sh 를 위로 올라가며 찾는다.
+# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
+# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
+_cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($STEP_DIR=$$STEP_DIR)" >&2; exit 1; }
 # shellcheck disable=SC1091
-source "$STEP_DIR/../config.sh"
+source "$_cfg/config.sh"
 
 MPA_DIR=$D_MPA/profiles
 HUM_DIR=$D_HUMANN/humann
@@ -70,12 +75,12 @@ else
 fi
 
 # ---- 2) HUMAnN 기능표 --------------------------------------------------------
-# 03 을 아직 안 돌렸으면 여기서 멈추지 않고 분류표만 남기고 끝낸다.
+# 02_humann 을 아직 안 돌렸으면 여기서 멈추지 않고 분류표만 남기고 끝낸다.
 # (분류만 필요한 경우가 있고, 그때 04 가 실패로 끝나면 run_all 이 멈춘다)
 NHUM=$(ls -1 "$HUM_DIR"/*/*_pathabundance.tsv 2>/dev/null | wc -l)
 if [ "$NHUM" -eq 0 ]; then
     log "HUMAnN 결과가 없어 기능표·KO 는 건너뜁니다 ($HUM_DIR)"
-    log "      기능 분석이 필요하면 03_humann/03_humann.sh 를 먼저 돌리세요"
+    log "      기능 분석이 필요하면 02_humann/02_humann.sh 를 먼저 돌리세요"
     log "DONE (분류표만) -> $OUT"
     ls -la "$OUT" | tail -n +2
     exit 0
@@ -83,7 +88,7 @@ fi
 log "HUMAnN 병합 — $NHUM samples"
 
 # --search-subdirectories 가 반드시 있어야 한다.
-# 03 은 샘플마다 폴더를 만들어 humann/<S>/<S>_*.tsv 로 쓰는데,
+# 02_humann 은 샘플마다 폴더를 만들어 humann/<S>/<S>_*.tsv 로 쓰는데,
 # humann_join_tables 는 기본적으로 --input 바로 밑만 보고 하위 폴더를 뒤지지 않는다.
 # 빼면 "Zero gene tables were found to join" 을 찍고도 **종료코드 0 으로 끝나서**,
 # 파일이 없는 채로 다음 단계가 돌아간다.

@@ -6,21 +6,21 @@
 여기서 답하려는 질문은 하나다 — "모든 샘플이 모든 단계를 제대로 통과했는가?"
 
 모으는 지표
-  00_fastp          트리밍 전후 리드 수, Q30, 중복률
-  01_host_removal   숙주 정렬률, 남은 리드쌍
-  02_metaphlan      분류된 비율(%), 검출 종 수
-  03_humann         UNMAPPED 비율, 소요 시간
-  04_merge          (표 존재 여부만)
+  03_fastp          트리밍 전후 리드 수, Q30, 중복률
+  04_host_removal   숙주 정렬률, 남은 리드쌍
+  01_metaphlan      분류된 비율(%), 검출 종 수
+  02_humann         UNMAPPED 비율, 소요 시간
+  03_merge          (표 존재 여부만)
   05/06             ARG·VF hit 리드 수
-  07_microbecensus  평균 유전체 크기, genome equivalents
-  08_percell        총 ARG·VF (RPKM, copies/cell)
+  06_microbecensus  평균 유전체 크기, genome equivalents
+  07_percell        총 ARG·VF (RPKM, copies/cell)
 
-출력 (09_summary/)
+출력 (99_summary/)
   pipeline_summary.tsv    샘플 x 지표  ← 주 산출물
   step_completeness.tsv   단계별 완료/누락 샘플 수
   문제가 있는 샘플은 표준출력에 경고로 찍는다
 
-실행: bash 09_summary/09_summary.sh
+실행: bash 00_Shared/99_summary/99_summary.sh
 """
 import os
 import sys
@@ -31,6 +31,12 @@ import pandas as pd
 
 REPO = os.environ["REPO"]
 OUT = os.environ["D_SUMMARY"]
+
+# 단계 경로는 config.sh 가 정한다. 여기에 번호를 박아 두면 단계를 하나 끼워넣을
+# 때마다 이 파일이 조용히 엉뚱한 곳을 보게 된다 (실제로 그래서 한 번 깨졌다).
+D = {k: os.environ[k] for k in
+     ("D_FASTP", "D_HOST", "D_MPA", "D_HUMANN", "D_MERGE",
+      "D_ARG", "D_VF", "D_MC", "D_PERCELL", "D_ASM", "D_QUAST")}
 os.makedirs(OUT, exist_ok=True)
 
 # 경고 기준 — 데이터 종류에 따라 적절한 값이 다르므로 환경변수로 바꿀 수 있게 둔다.
@@ -53,9 +59,9 @@ cols = {}
 present = {}
 
 # ---- 00 fastp ---------------------------------------------------------------
-d = read_tsv(f"{REPO}/00_fastp/fastp_summary.tsv", index_col=0)
+d = read_tsv(f"{D['D_FASTP']}/fastp_summary.tsv", index_col=0)
 if d is not None:
-    present["00_fastp"] = set(d.index)
+    present["03_fastp"] = set(d.index)
     cols["raw_read_pairs"] = d["reads_before"] / 2
     cols["trimmed_read_pairs"] = d["reads_after"] / 2
     cols["trim_kept_pct"] = (100 * d["reads_after"] / d["reads_before"]).round(2)
@@ -63,14 +69,14 @@ if d is not None:
     cols["duplication_pct"] = (100 * d["duplication_rate"]).round(2)
 
 # ---- 01 host removal --------------------------------------------------------
-d = read_tsv(f"{REPO}/01_host_removal/host_removal_summary.tsv", index_col=0)
+d = read_tsv(f"{D['D_HOST']}/host_removal_summary.tsv", index_col=0)
 if d is not None:
-    present["01_host_removal"] = set(d.index)
+    present["04_host_removal"] = set(d.index)
     cols["host_pct"] = pd.to_numeric(d["host_aln_rate_pct"], errors="coerce")
     cols["clean_read_pairs"] = pd.to_numeric(d["pairs_kept"], errors="coerce")
 
 # ---- 02 metaphlan -----------------------------------------------------------
-profs = sorted(glob.glob(f"{REPO}/02_metaphlan/profiles/*_profile.tsv"))
+profs = sorted(glob.glob(f"{D['D_MPA']}/profiles/*_profile.tsv"))
 if profs:
     cl, ns, db = {}, {}, set()
     for p in profs:
@@ -91,7 +97,7 @@ if profs:
                     except (IndexError, ValueError):
                         pass
         cl[s], ns[s] = round(tot, 4), n
-    present["02_metaphlan"] = set(cl)
+    present["01_metaphlan"] = set(cl)
     cols["classified_pct"] = pd.Series(cl)
     cols["species_detected"] = pd.Series(ns)
     if db:
@@ -100,7 +106,7 @@ if profs:
             print("  *** 경고: 프로필마다 DB 버전이 다릅니다. 섞어서 비교하면 안 됩니다. ***")
 
 # ---- 03 humann --------------------------------------------------------------
-hum = sorted(glob.glob(f"{REPO}/03_humann/humann/*/*_pathabundance.tsv"))
+hum = sorted(glob.glob(f"{D['D_HUMANN']}/humann/*/*_pathabundance.tsv"))
 if hum:
     un = {}
     for p in hum:
@@ -120,16 +126,16 @@ if hum:
                 if f[0].startswith("UNMAPPED") or f[0].startswith("UNINTEGRATED"):
                     unm += v
         un[s] = round(100 * unm / tot, 2) if tot else float("nan")
-    present["03_humann"] = set(un)
+    present["02_humann"] = set(un)
     cols["humann_unmapped_pct"] = pd.Series(un)
 
-d = read_tsv(f"{REPO}/03_humann/timing.tsv", index_col=0)
+d = read_tsv(f"{D['D_HUMANN']}/timing.tsv", index_col=0)
 if d is not None and "seconds" in d.columns:
     cols["humann_seconds"] = d["seconds"]
 
 # ---- 05 / 06 DIAMOND --------------------------------------------------------
-for step, tag in (("05_CARD_ARG", "ARG"), ("06_VFDB_VF", "VF")):
-    done = sorted(glob.glob(f"{REPO}/{step}/diamond/*.done"))
+for step, key, tag in (("04_CARD_ARG", "D_ARG", "ARG"), ("05_VFDB_VF", "D_VF", "VF")):
+    done = sorted(glob.glob(f"{D[key]}/diamond/*.done"))
     if not done:
         continue
     samples = [os.path.basename(p)[:-5] for p in done]
@@ -138,7 +144,7 @@ for step, tag in (("05_CARD_ARG", "ARG"), ("06_VFDB_VF", "VF")):
     for s in samples:
         n = 0
         for r in (1, 2):
-            f = f"{REPO}/{step}/diamond/{s}_R{r}.tsv"
+            f = f"{D[key]}/diamond/{s}_R{r}.tsv"
             if os.path.exists(f):
                 with open(f) as fh:
                     n += sum(1 for _ in fh)
@@ -146,16 +152,16 @@ for step, tag in (("05_CARD_ARG", "ARG"), ("06_VFDB_VF", "VF")):
     cols[f"{tag}_raw_hits"] = pd.Series(hits)
 
 # ---- 07 microbecensus -------------------------------------------------------
-d = read_tsv(f"{REPO}/07_microbecensus/microbecensus_summary.tsv", index_col=0)
+d = read_tsv(f"{D['D_MC']}/microbecensus_summary.tsv", index_col=0)
 if d is not None:
-    present["07_microbecensus"] = set(d.index)
+    present["06_microbecensus"] = set(d.index)
     cols["avg_genome_size_bp"] = pd.to_numeric(d["average_genome_size"], errors="coerce").round(0)
     cols["genome_equivalents"] = pd.to_numeric(d["genome_equivalents"], errors="coerce").round(2)
 
 # ---- 08 percell -------------------------------------------------------------
-d = read_tsv(f"{REPO}/08_percell/tables/sample_summary.tsv", index_col=0)
+d = read_tsv(f"{D['D_PERCELL']}/tables/sample_summary.tsv", index_col=0)
 if d is not None:
-    present["08_percell"] = set(d.index)
+    present["07_percell"] = set(d.index)
     for c in ("ARG_rpkm_total", "VF_rpkm_total", "ARG_per_cell", "VF_per_cell"):
         if c in d.columns:
             cols[c] = d[c]
@@ -172,8 +178,8 @@ print(f"\n  -> pipeline_summary.tsv  ({summary.shape[0]} samples x {summary.shap
 # ---- 단계별 완료 현황 --------------------------------------------------------
 all_samples = set().union(*present.values()) if present else set()
 rows = []
-order = ["00_fastp", "01_host_removal", "02_metaphlan", "03_humann",
-         "05_CARD_ARG", "06_VFDB_VF", "07_microbecensus", "08_percell"]
+order = ["03_fastp", "04_host_removal", "01_metaphlan", "02_humann",
+         "04_CARD_ARG", "05_VFDB_VF", "06_microbecensus", "07_percell"]
 for step in order:
     if step not in present:
         rows.append({"step": step, "done": 0, "missing": len(all_samples),
@@ -188,8 +194,8 @@ print(f"  -> step_completeness.tsv\n")
 print(comp[["step", "done", "missing"]].to_string(index=False))
 
 # ---- 04 병합표 존재 확인 -----------------------------------------------------
-merged = sorted(os.path.basename(p) for p in glob.glob(f"{REPO}/04_merge/tables/*.tsv"))
-print(f"\n  04_merge 산출 표: {len(merged)}개"
+merged = sorted(os.path.basename(p) for p in glob.glob(f"{D['D_MERGE']}/tables/*.tsv"))
+print(f"\n  03_merge 산출 표: {len(merged)}개"
       + (f" ({', '.join(merged[:6])}{' ...' if len(merged) > 6 else ''})" if merged else " — 아직 없음"))
 
 # ---- 경고 -------------------------------------------------------------------

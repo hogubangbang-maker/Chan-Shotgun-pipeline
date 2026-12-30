@@ -1,32 +1,68 @@
 # =============================================================================
 #  출력은 단계 디렉터리 안에 쌓인다. 저장소에는 스크립트만 올라간다.
+#
+#  경로에 갈래 이름이나 단계 번호를 박지 않고 `*/*/` 패턴으로 쓴다.
+#  구조가 <갈래>/<단계>/<출력> 두 겹이므로 `*/*/foo/` 가 어느 갈래든 맞는다.
+#  단계 번호를 바꾸거나 단계를 다른 갈래로 옮겨도 안 깨진다.
+#  (단계 안에 또 한 겹을 두는 구조는 피한다 — 그러면 이 패턴이 전부 빗나간다.)
 # =============================================================================
 
 # 원시·중간 리드
 input/
-*/fastq/
-*/_combined_tmp/
+*/*/fastq/
+*/*/_combined_tmp/
 
-# 단계별 산출물
-02_metaphlan/profiles/
-02_metaphlan/mapout/
-02_metaphlan/sam/
-03_humann/humann/
-04_merge/tables/
-04_merge/ko_per_sample/
-05_CARD_ARG/diamond/
-06_VFDB_VF/diamond/
-07_microbecensus/mc/
-08_percell/tables/
+# 단계별 산출물 (디렉터리)
+*/*/profiles/
+*/*/mapout/
+*/*/sam/
+*/*/humann/
+*/*/tables/
+*/*/ko_per_sample/
+*/*/diamond/
+*/*/mc/
+*/*/raw/
+*/*/trimmed/
+*/*/clean/
+*/*/contigs/
+
+# MultiQC
+*/*/multiqc_data/
+*/*/*multiqc_report*.html
+*/*/multiqc.log
+
+# 조립·QUAST 산출물 — 매우 크다.
+# 01_assembly 와 02_Quast 가 둘 다 조립기 이름으로 하위 폴더를 만든다.
+# 디렉터리만 맞도록 끝에 / 를 붙인다 (metaspades.sh / megahit.sh 는 제외돼야 한다).
+*/*/metaspades/
+*/*/megahit/
+*/*/assembly_stats.tsv
+*/*/assembly_comparison.tsv
+*/*/*.log
+
+# 조립 갈래 예약 — 단계가 생기면 산출물도 여기 걸린다
+*/*/bam/
+*/*/depth/
+*/*/bins/
+*/*/genomad/
+*/*/checkm2/
+*/*/gtdbtk/
+*/*/drep/
+*/*/checkv/
 
 # 로그·요약·실행 기록 (돌린 사람마다 달라지는 것)
-*/logs/
-*/VERSIONS.txt
-00_fastp/fastp_summary.tsv
-01_host_removal/host_removal_summary.tsv
-03_humann/timing.tsv
-07_microbecensus/microbecensus_summary.tsv
-07_microbecensus/mc_py3.py
+logs/
+*/*/logs/
+*/*/VERSIONS.txt
+*/*/VERSIONS.*.txt
+*/*/fastp_summary.tsv
+*/*/host_removal_summary.tsv
+*/*/timing.tsv
+*/*/microbecensus_summary.tsv
+*/*/mc_py3.py
+*/*/pipeline_summary.tsv
+*/*/step_completeness.tsv
+*/*/run.out
 
 # 잡동사니
 *.tmp
@@ -35,7 +71,3 @@ input/
 __pycache__/
 .Rhistory
 .RData
-
-# 09_summary 산출물
-09_summary/*.tsv
-09_summary/run.out

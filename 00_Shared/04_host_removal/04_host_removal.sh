@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  01  Host removal — 숙주 유래 리드 제거 (샘플 병렬)
+#  00_Shared/04_host_removal  Host removal — 숙주 유래 리드 제거 (샘플 병렬)
 #
 #  두 mate 가 모두 숙주에 붙지 않은 pair 만 남긴다 (samtools -f 12).
 #  한쪽만 붙은 pair 는 버린다 — 숙주 유래일 가능성이 높고, 남기면 짝이 깨져
@@ -8,27 +8,32 @@
 #
 #  숙주 유전체는 config.sh 의 HOST_BT2_IDX 로 정한다.
 #  **비어 있으면 이 단계를 건너뛴다** — 환경 시료처럼 숙주가 없는 데이터용.
-#  그때는 00_fastp 결과를 다음 단계가 기대하는 이름으로 링크만 걸어 넘긴다.
+#  그때는 03_fastp 결과를 다음 단계가 기대하는 이름으로 링크만 걸어 넘긴다.
 #
-#  입력 : 00_fastp/fastq/<SAMPLE>_R{1,2}.fastp.fastq.gz
-#  출력 : 01_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
-#         01_host_removal/logs/<SAMPLE>.bowtie2.log
-#         01_host_removal/host_removal_summary.tsv
+#  입력 : 03_fastp/fastq/<SAMPLE>_R{1,2}.fastp.fastq.gz
+#  출력 : 04_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
+#         04_host_removal/logs/<SAMPLE>.bowtie2.log
+#         04_host_removal/host_removal_summary.tsv
 #
-#  실행 : bash 01_host_removal/01_host_removal.sh
+#  실행 : bash 00_Shared/04_host_removal/04_host_removal.sh
 #         HOST_BT2_IDX=$DB_ROOT/Bowtie2_indexes/Human/GRCh38_noalt_decoy_as \
-#           bash 01_host_removal/01_host_removal.sh
+#           bash 00_Shared/04_host_removal/04_host_removal.sh
 #
 #  숙주 index 가 없으면 만든다:
 #    bash setup/setup_databases.sh host /path/to/genome.fa 이름
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# config.sh 를 위로 올라가며 찾는다.
+# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
+# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
+_cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($STEP_DIR=$$STEP_DIR)" >&2; exit 1; }
 # shellcheck disable=SC1091
-source "$STEP_DIR/../config.sh"
+source "$_cfg/config.sh"
 
 IN_DIR=$D_FASTP/fastq
-require_path "$IN_DIR" "00_fastp 출력 (먼저 00_fastp/00_fastp.sh 를 돌리세요)"
+require_path "$IN_DIR" "03_fastp 출력 (먼저 03_fastp/03_fastp.sh 를 돌리세요)"
 
 OUT_DIR=$STEP_DIR/fastq
 LOG_DIR=$STEP_DIR/logs

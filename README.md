@@ -3,41 +3,124 @@
 Illumina paired-end 샷건 메타게놈 분석 **프로토콜**. 특정 과제용이 아니라, 어떤 샷건 데이터에도
 돌아가도록 만든 것이다. 돼지든 사람이든 쥐든, 숙주가 아예 없는 환경 시료든 상관없다.
 
-구조 원칙: **단계마다 디렉터리 하나.** 그 안에 스크립트가 있고, 출력도 그 안에 쌓인다.
-어떤 단계가 뭘 만들었는지 찾으려고 폴더를 뒤질 일이 없다.
-
-군을 나누고 통계를 내고 그림을 그리는 건 이 저장소의 일이 아니다. 여기까지가 **공통 전처리**이고,
-그 다음은 과제마다 설계가 다르다. `09_summary` 는 "모든 샘플이 모든 단계를 통과했는가"만 본다.
+군을 나누고 통계를 내고 그림을 그리는 건 이 저장소의 일이 아니다. 여기까지가 **공통 분석**이고,
+그 다음은 과제마다 설계가 다르다. `99_summary` 는 "모든 샘플이 모든 단계를 통과했는가"만 본다.
 
 ---
 
-## 실행 순서
+## 구조
 
-| # | 디렉터리 | 하는 일 | 주 출력 |
-|---|---|---|---|
-| 00 | `00_fastp/` | 어댑터·품질 트리밍 | `fastq/*.fastp.fastq.gz` |
-| 01 | `01_host_removal/` | 숙주 리드 제거 (**없으면 건너뜀**) | `fastq/*_clean_R{1,2}.fastq.gz` |
-| 02 | `02_metaphlan/` | 리드 수준 분류 프로필 | `profiles/*_profile.tsv` |
-| 03 | `03_humann/` | 기능 프로필 (02 프로필 재사용) | `humann/<S>/*.tsv` |
-| 04 | `04_merge/` | 샘플 × feature 표 + CPM + KO 변환 | `tables/*.tsv` |
-| 05 | `05_CARD_ARG/` | CARD 대상 DIAMOND blastx | `diamond/*.tsv` |
-| 06 | `06_VFDB_VF/` | VFDB 대상 DIAMOND blastx | `diamond/*.tsv` |
-| 07 | `07_microbecensus/` | 세포 수(GE) 추정 | `microbecensus_summary.tsv` |
-| 08 | `08_percell/` | ARG·VF 정량 (RPKM + copies/cell) | `tables/*.tsv` |
-| 09 | `09_summary/` | 실행 점검표 | `pipeline_summary.tsv` |
+큰 갈래가 위, 그 안에 단계가 들어간다. **단계마다 디렉터리 하나** — 그 안에 스크립트가 있고
+출력도 그 안에 쌓인다. 어떤 단계가 뭘 만들었는지 찾으려고 폴더를 뒤질 일이 없다.
+
+```
+00_Shared/          어느 갈래로 가든 반드시 거치는 전처리·QC
+01_Read_based/      리드를 그대로 쓰는 분석 (조립 안 함)
+02_Assembly_based/  컨티그를 만들고 그걸 쓰는 분석 — 갈래가 여럿이다
+```
+
+갈래가 늘어나는 건 `02` 쪽이다. **MAG·plasmid·virus 는 조립의 형제가 아니라 컨티그의
+소비자**이므로 `02` 안의 단계로 들어간다. 셋 다 같은 컨티그와 같은 BAM 을 쓰기 때문에,
+위로 꺼내 놓으면 공용 산출물을 갈래마다 다시 만들게 된다.
+
+**단계 안에 또 한 겹을 두지 않는다** (`02_Assembly_based/07_MAG/metabat2/script.sh` 같은 식).
+`.gitignore` 가 `*/*/출력/` 패턴으로 되어 있어 세 겹이 되면 전부 빗나가고, 경로도 길어진다.
+한 단계에서 **도구를 골라 쓰는 경우**(조립)만 디렉터리 안에 도구별 스크립트를 둔다.
+
+---
+
+## 단계
+
+### `00_Shared/` — 공용 전처리·QC
+
+| 단계 | 도구 | 주 출력 |
+|---|---|---|
+| `01_fastqc/` | FastQC — raw·trimmed·clean 품질 | `{raw,trimmed,clean}/*_fastqc.html` |
+| `02_multiqc/` | MultiQC — 전 단계 로그를 한 장으로 | `*multiqc_report.html` |
+| `03_fastp/` | fastp — 어댑터·품질 트리밍 | `fastq/*.fastp.fastq.gz` |
+| `04_host_removal/` | bowtie2 — 숙주 리드 제거 (**없으면 건너뜀**) | `fastq/*_clean_R{1,2}.fastq.gz` |
+| `99_summary/` | 실행 점검표 | `pipeline_summary.tsv` |
+
+`01_fastqc` 와 `02_multiqc` 는 일부러 **두 번** 돈다. FastQC 는 그 시점에 있는 리드를 전부
+보므로, 처음에는 raw 만, 전처리 뒤에 다시 돌면 trimmed·clean 까지 채운다. 그래야 MultiQC
+한 장에 raw → trimmed → clean 변화가 다 들어간다. 이미 만든 보고서는 건너뛴다.
+
+### `01_Read_based/` — 리드 기반
+
+| 단계 | 도구 | 주 출력 |
+|---|---|---|
+| `01_metaphlan/` | MetaPhlAn — 리드 수준 분류 | `profiles/*_profile.tsv` |
+| `02_humann/` | HUMAnN — 기능 프로필 (01 프로필 재사용) | `humann/<S>/*.tsv` |
+| `03_merge/` | 샘플 × feature 표 + CPM + KO 변환 | `tables/*.tsv` |
+| `04_CARD_ARG/` | CARD + DIAMOND blastx | `diamond/*.tsv` |
+| `05_VFDB_VF/` | VFDB + DIAMOND blastx | `diamond/*.tsv` |
+| `06_microbecensus/` | MicrobeCensus — 세포 수(GE) 추정 | `microbecensus_summary.tsv` |
+| `07_percell/` | ARG·VF 정량 (RPKM + copies/cell) | `tables/*.tsv` |
+
+의존 관계는 선형이 아니다. `04`·`05`·`06` 은 `00_Shared` 만 끝나면 `01`·`02` 와 **동시에**
+돌릴 수 있다.
+
+### `02_Assembly_based/` — 조립 기반
+
+| 단계 | 도구 | 주 출력 |
+|---|---|---|
+| `01_assembly/` | **metaspades.sh** 또는 **megahit.sh** (골라서) | `<도구>/contigs/<S>.contigs.fa` |
+| `02_Quast/` | QUAST — 조립 품질 | `<도구>/report.html` |
+
+**예약 번호** — 아직 스크립트가 없는 단계. 번호만 잡아 두고, 디렉터리는 그 단계의 스크립트가
+생길 때 만든다 (빈 폴더는 안 만든다).
+
+| 번호 | 들어갈 것 | 메모 |
+|---|---|---|
+| `03_dbcan` | `run_dbcan.sh` | CAZyme. 컨티그를 직접 받는다 (prodigal 불필요) |
+| `04_mapping` | `bowtie2_map.sh` | 리드를 컨티그에 되맞춤 → BAM·depth. **조립 갈래의 공용 길목** |
+| `05_CARD_ARG` | `rgi.sh` | 컨티그 수준 ARG (리드 수준은 `01_Read_based/04`) |
+| `06_VFDB_VF` | | 컨티그 수준 VF |
+| `07_MAG` | `metabat2.sh` `semibin.sh` `dastool.sh` `checkm2.sh` `gtdbtk.sh` `drep.sh` | |
+| `08_genomad` | `genomad.sh` | plasmid 와 virus 를 **한 번에** 분류해 낸다 |
+| `09_Plasmid` | `mob_suite.sh` `plasmidfinder.sh` | `08` 의 plasmid 서열을 받는다 |
+| `10_Virus` | `checkv.sh` `votu.sh` `iphop.sh` | `08` 의 virus 서열을 받는다 |
+
+두 가지가 번호 배치의 이유다.
+
+- **`04_mapping` 이 앞에 있는 이유** — MAG binning 의 depth, plasmid·virus 의 존재비,
+  컨티그 수준 ARG/VF 정량이 전부 같은 BAM 을 쓴다. 샘플당 수십 GB 라 갈래마다 다시 만들면 안 된다.
+- **`08_genomad` 을 따로 뺀 이유** — geNomad 는 plasmid 와 virus 를 한 번에 분류한다.
+  `09`·`10` 에 각각 두면 같은 geNomad 를 두 번 돌리거나 남의 디렉터리를 읽어야 한다.
+
+---
+
+## 실행
 
 ```bash
 bash setup/setup_databases.sh check      # DB 가 다 있는지 먼저 확인
 nohup bash run_all.sh > run_all.out 2>&1 &
 ```
 
-의존 관계는 선형이 아니다. `05`·`06`·`07` 은 `01` 만 끝나면 `02`·`03` 과 **동시에** 돌릴 수 있다.
+**단계는 번호가 아니라 이름으로 고른다.** 갈래마다 `01` 부터 다시 번호를 매기므로
+(`00_Shared/01_fastqc` 와 `01_Read_based/01_metaphlan` 이 둘 다 "01") 번호로는 가리킬 수 없다.
+이름은 안 겹치고, 디렉터리를 재배치해도 안 바뀐다.
 
 ```bash
-bash run_all.sh 05 06 07 08   # 일부만
-bash 02_metaphlan/02_metaphlan.sh
-JOBS=12 THREADS=5 bash 05_CARD_ARG/05_CARD_ARG.sh
+bash run_all.sh list                # 단계 이름 목록
+bash run_all.sh                     # 00_Shared + 01_Read_based (조립 제외)
+bash run_all.sh shared              # 00_Shared 만
+bash run_all.sh read                # 01_Read_based 만
+bash run_all.sh asm                 # 02_Assembly_based 만
+bash run_all.sh all                 # 전부
+bash run_all.sh card vfdb percell   # 지정한 단계만
 ```
+
+단계를 직접 돌려도 된다.
+
+```bash
+bash 01_Read_based/01_metaphlan/01_metaphlan.sh
+JOBS=12 THREADS=5 bash 01_Read_based/04_CARD_ARG/04_CARD_ARG.sh
+```
+
+**조립은 기본에 넣지 않았다.** metaSPAdes 는 샘플당 수 시간에 수십~수백 GB 를 쓴다.
+공유 서버에서 `bash run_all.sh` 한 줄이 그걸 조용히 띄우면 안 되므로, `asm`·`all` 이나
+이름으로 명시해야 돌아간다.
 
 ---
 
@@ -68,7 +151,7 @@ export HOST_BT2_IDX=$DB_ROOT/Bowtie2_indexes/Human/GRCh38_noalt_decoy_as
 # 새로 만들기
 bash setup/setup_databases.sh host /경로/genome.fna Mouse_GRCm39
 
-# 숙주가 없는 데이터 (환경 시료 등) — 비워 두면 01 을 건너뛴다
+# 숙주가 없는 데이터 (환경 시료 등) — 비워 두면 04_host_removal 을 건너뛴다
 export HOST_BT2_IDX=
 ```
 
@@ -77,8 +160,8 @@ export HOST_BT2_IDX=
 그 외 분석 파라미터(`MIN_LEN`, `DMND_ID`, `MIN_AA`, `EXCLUDE_ARO` …)는 `config.sh` 의
 "5. 분석 파라미터" 절에 모여 있다. 바꾸면 결과가 바뀌니 과제 문서에 기록할 것.
 
-**전제:** Illumina paired-end. single-end 는 지원하지 않는다 — `00`~`02` 와 `05`~`07` 이
-R1/R2 쌍을 전제한다.
+**전제:** Illumina paired-end. single-end 는 지원하지 않는다 — `00_Shared` 전부와
+`01_Read_based` 의 `04`~`06` 이 R1/R2 쌍을 전제한다.
 
 ---
 
@@ -125,25 +208,96 @@ humann/data/misc/humann3_sgb_map.Jun23.tsv   (12,020 SGB, 2024-03)
 | Jun23 맵에 없는 것 | **965 종 (75.5 %)** |
 | 그 SGB 의 상대존재비 비중 | **29.1 %** |
 
-시료 종류에 따라 비율은 달라지지만 방향은 같다. `03_humann` 은 실행 전에 **당신 데이터에서**
+시료 종류에 따라 비율은 달라지지만 방향은 같다. `02_humann` 은 실행 전에 **당신 데이터에서**
 이 비율을 직접 세어서, 5 % 를 넘으면 경고를 찍는다.
 
 분류 결과의 최신성이 더 중요하면 `config.sh` 에서 바꿀 수 있다. 그때 선택지는 둘이다 —
-위 손실을 감수하거나, `02` 를 두 DB 로 두 번 돌려 분류용과 HUMAnN 입력용을 나누거나.
+위 손실을 감수하거나, `01_metaphlan` 을 두 DB 로 두 번 돌려 분류용과 HUMAnN 입력용을 나누거나.
 
 > `METAPHLAN_INDEX` 를 `latest` 로 두면 안 된다. MetaPhlAn 이 온라인 확인 후 DB 를
 > 내려받아 결과가 조용히 바뀐다. 재현성이 깨지는 가장 흔한 경로다.
 
 ---
 
+## 조립: metaSPAdes 와 MEGAHIT
+
+`01_assembly/` 안에 스크립트가 **둘** 있다. 골라서 돌린다.
+
+```bash
+bash 02_Assembly_based/01_assembly/metaspades.sh   # 정확도·연속성 우선. 느리고 메모리를 많이 쓴다
+bash 02_Assembly_based/01_assembly/megahit.sh      # 속도·메모리 우선
+```
+
+둘 다 돌리면 `02_Quast` 가 나란히 비교해 준다. `run_all.sh` 로 돌릴 때 어느 쪽을 부를지는
+`config.sh` 의 `ASSEMBLER` 가 정한다 (`metaspades` / `megahit` / `both`). `02_Quast` 는 이 값을
+보지 않고 **실제로 컨티그가 있는 조립기**를 알아서 찾는다 — 설정과 실제가 어긋나 엉뚱한 걸
+비교하는 일이 없게.
+
+얕은 시료에서는 MEGAHIT 의 N50 이 더 높게 나오기도 한다 (커버리지가 낮으면 metaSPAdes 의
+오류 교정이 불리하다). 깊이가 충분해지면 보통 뒤집힌다. 어느 쪽이 이 데이터에 맞는지는
+`both` 로 한 번 돌려 `02_Quast` 로 확인하는 게 제일 확실하다.
+
+**co-assembly 가 아니라 샘플별 단독 조립이다.** 여러 샘플을 합쳐 조립하면 균주가 섞여
+키메라 컨티그가 늘어난다. 샘플별로 조립하고, 필요하면 나중에 묶는 쪽이 안전하다.
+
+**scaffold 가 아니라 contig 를 쓴다.** scaffold 는 N 으로 이어붙인 추정이라 유전자 예측과
+binning 에서 가짜 접합을 만든다. metaSPAdes 는 둘 다 내놓지만 이 파이프라인은
+`contigs.fasta` 만 하류로 넘긴다.
+
+컨티그 이름에는 샘플명을 붙인다 (`<샘플>_<원래이름>`). 나중에 여러 샘플 컨티그를 한곳에
+모아도 출처를 잃지 않는다. `MIN_CONTIG` (기본 1000 bp) 미만은 버린다 — MAG binning 까지
+갈 거면 1500 이 흔한 선택이다.
+
+자원은 따로 설정한다. 리드 기반 단계와 성격이 전혀 다르기 때문이다.
+
+```bash
+export ASM_JOBS=2        # 동시에 조립할 샘플 수
+export ASM_THREADS=16    # 샘플당 thread
+export ASM_MEM_GB=200    # 샘플당 메모리 상한 (metaSPAdes --memory)
+export ASM_TMP=/빠른/디스크   # metaSPAdes 는 임시파일을 많이 쓴다. 지정하면 크게 빨라진다
+```
+
+`ASM_JOBS × ASM_MEM_GB` 가 서버 메모리를 넘으면 스크립트가 경고한다. metaSPAdes 는 상한을
+넘으면 **스스로 멈춘다** — OOM 으로 서버를 죽이지 않게 하는 장치이므로 상한을 꼭 둘 것.
+중간에 끊긴 metaSPAdes 는 다시 실행하면 `--continue` 로 이어붙는다.
+
+QUAST 는 **참조 유전체 없이** 돈다. 메타게놈에는 "정답" 유전체가 없고, `metaquast` 의 참조
+자동 검색은 네트워크로 유전체를 내려받아 결과를 바꾼다. 그래서 misassembly·genome fraction 은
+나오지 않고 연속성 지표(N50, 길이 분포)만 나온다 — 메타게놈 조립 비교에서 실제로 쓰는 쪽이다.
+
+---
+
+## 도구 버전
+
+이 서버에 깔린 것을 그대로 쓴다. `config.sh` 의 `ENV_*` 가 conda env 이름을 가리킨다.
+
+| 도구 | 버전 | env |
+|---|---|---|
+| FastQC | 0.12.1 | `fastqc` |
+| MultiQC | 1.33 | `multiqc` |
+| fastp | 1.1.0 | `fastp` |
+| bowtie2 / samtools | 2.5.5 / 1.24 | `bowtie2` |
+| **MetaPhlAn** | **4.1.1** | `metaphlan41` |
+| HUMAnN | 3.9 | `humann` |
+| DIAMOND | 2.2.8 | `dbcan` |
+| MicrobeCensus | 1.1.0 | `microbecensus` |
+| SPAdes | 4.3.0 | `spades43` |
+| MEGAHIT | 1.2.9 | `megahit` |
+| QUAST | 5.3.0 | `quast` |
+
+MetaPhlAn 4.1.1 은 **일부러** 고정한 것이다. 4.2·4.3 이 나와 있지만 HUMAnN 이 3.9 에
+머무르는 한 올려서 얻는 것보다 잃는 게 크다 — 위의 DB 버전 절 참고.
+
+---
+
 ## 단위: RPKM 과 copies/cell
 
-`08_percell` 이 두 단위를 **모두** 낸다.
+`07_percell` 이 두 단위를 **모두** 낸다.
 
 | 단위 | 언제 나오나 | 쓰임 |
 |---|---|---|
-| **RPKM** | `05`·`06` 만 끝나면 바로 | 빠른 스크리닝 |
-| **copies/cell** | `07` 까지 끝나야 | 보고용 주 단위 |
+| **RPKM** | `04_CARD_ARG`·`05_VFDB_VF` 만 끝나면 바로 | 빠른 스크리닝 |
+| **copies/cell** | `06_microbecensus` 까지 끝나야 | 보고용 주 단위 |
 
 RPKM 은 분모가 전체 리드라, 숙주나 식이 유래 DNA 가 남아 있으면 과소평가된다.
 copies/cell 은 MicrobeCensus 의 genome equivalents 로 나눠 "세포당 몇 카피"가 된다.
@@ -162,42 +316,43 @@ hit 필터는 두 단위가 같다 — 정렬 ≥ `MIN_AA` aa, 리드당 bitscor
 
 ```bash
 TASKSET=0-31 JOBS=8 THREADS=4 bash run_all.sh    # 코어를 특정 범위에 묶기
-HUMANN_JOBS=1 HUMANN_THREADS=16 bash 03_humann/03_humann.sh   # 메모리가 빠듯할 때
+HUMANN_JOBS=1 HUMANN_THREADS=16 bash 01_Read_based/02_humann/02_humann.sh   # 메모리가 빠듯할 때
 ```
 
 단계별 병목이 다르다.
 
-- `00`, `05`, `06` — **I/O·압축 해제** 병목. `THREADS` 보다 `JOBS` 를 키우는 쪽이 빠르다
-  (DIAMOND 시간의 상당 부분인 "Loading query sequences" 가 단일 스레드다).
-- `01`, `02` — CPU 병목. `--mm` 으로 index 메모리를 공유하므로 `JOBS` 를 올려도 메모리는 덜 는다.
-- `03` — **메모리** 병목. 기본 `HUMANN_JOBS=2`. 올리기 전에 `free -g` 로 확인할 것.
-- `07` — 짧고 CPU 를 쓴다. `-t` 는 결과에 영향이 없다.
+- `03_fastp`, `04_CARD_ARG`, `05_VFDB_VF` — **I/O·압축 해제** 병목. `THREADS` 보다 `JOBS` 를
+  키우는 쪽이 빠르다 (DIAMOND 시간의 상당 부분인 "Loading query sequences" 가 단일 스레드다).
+- `04_host_removal`, `01_metaphlan` — CPU 병목. `--mm` 으로 index 메모리를 공유하므로
+  `JOBS` 를 올려도 메모리는 덜 는다.
+- `02_humann` — **메모리** 병목. 기본 `HUMANN_JOBS=2`. 올리기 전에 `free -g` 로 확인할 것.
+- `07_percell` — 짧고 CPU 를 쓴다. `-t` 는 결과에 영향이 없다.
 
 ---
 
 ## 알아둘 것
 
-**MetaPhlAn 을 두 번 돌리지 않는다.** `03_humann` 이 `--taxonomic-profile` 로 02 의 프로필을
-넘긴다. 이걸 빼면 HUMAnN 이 자기가 들고 있는 **MetaPhlAn 3.0.14** 로 다시 돌린다 — 느리고,
-결과도 02 와 달라진다.
+**MetaPhlAn 을 두 번 돌리지 않는다.** `02_humann` 이 `--taxonomic-profile` 로 `01_metaphlan` 의
+프로필을 넘긴다. 이걸 빼면 HUMAnN 이 자기가 들고 있는 **MetaPhlAn 3.0.14** 로 다시 돌린다 —
+느리고, 결과도 `01_metaphlan` 과 달라진다.
 
-**`02_metaphlan` 의 SAM 은 기본으로 안 남긴다** (`SAVE_SAM=0`). 다만 StrainPhlAn(균주 수준
+**`01_metaphlan` 의 SAM 은 기본으로 안 남긴다** (`SAVE_SAM=0`). 다만 StrainPhlAn(균주 수준
 분석)은 이 SAM 에서만 시작할 수 있다. 나중에 균주 분석을 하기로 하면 MetaPhlAn 을 전 샘플
 다시 돌려야 하고, 그 비용이 보통 디스크값보다 크다. **가능성이 있으면 처음부터 `SAVE_SAM=1`.**
 `mapout` 은 항상 남긴다 — 작고, 같은 DB 로 재프로파일링할 때 정렬을 건너뛴다.
 
-**`03_humann` 은 샘플당 원본 2배의 디스크를 쓴다.** HUMAnN 이 단일 파일 입력만 받아서
+**`02_humann` 은 샘플당 원본 2배의 디스크를 쓴다.** HUMAnN 이 단일 파일 입력만 받아서
 R1+R2 를 `cat` 으로 합치기 때문이다. 합친 파일은 샘플이 끝나는 즉시 지우지만 동시에
 `HUMANN_JOBS` 개가 존재한다. `MIN_DISK_GB`(기본 50) 아래로 떨어지면 그 샘플을 멈춘다.
 
-**`01_host_removal` 은 한쪽만 붙은 pair 도 버린다** (`samtools -f 12`). 숙주 유래일 가능성이
+**`04_host_removal` 은 한쪽만 붙은 pair 도 버린다** (`samtools -f 12`). 숙주 유래일 가능성이
 높고, 남기면 짝이 깨져 하위 도구가 틀어진다.
 
 **모든 단계는 이어서 돌릴 수 있다.** 끝난 샘플은 건너뛴다. 중간에 죽어도 다시 실행하면 된다.
 완료 판정은 파일 크기가 아니라 `.done` 표시나 내용 확인으로 한다 — ARG 가 하나도 없는 샘플의
 빈 결과를 "실패"로 오인하지 않기 위해서다.
 
-**`09_summary` 는 자동으로 아무것도 버리지 않는다.** 기준에 걸리는 샘플을 알려줄 뿐이다.
+**`99_summary` 는 자동으로 아무것도 버리지 않는다.** 기준에 걸리는 샘플을 알려줄 뿐이다.
 무엇을 제외할지는 과제에서 정할 일이다.
 
 ---
@@ -206,15 +361,39 @@ R1+R2 를 `cat` 으로 합치기 때문이다. 합친 파일은 샘플이 끝나
 
 ```
 Chan_Shotgun_pipeline/
-├── config.sh              모든 경로·파라미터. 과제마다 여기만 본다
-├── run_all.sh             00~09 순차 실행기
+├── config.sh                   모든 경로·파라미터. 과제마다 여기만 본다
+├── run_all.sh                  순차 실행기 (list / shared / read / asm / all / 단계이름)
 ├── setup/
-│   └── setup_databases.sh DB 점검·생성 (check / vfdb / komap / host)
-├── lib/
-│   └── diamond_reads.sh   05·06 이 함께 쓰는 DIAMOND 실행부
-├── input/                 (gitignore) 리드 링크
-├── 00_fastp/ … 09_summary/   단계마다 스크립트 + 출력
-└── logs/                  run_all.sh 통합 로그
+│   └── setup_databases.sh      DB 점검·생성 (check / vfdb / komap / host)
+├── lib/                        여러 단계가 함께 쓰는 부분
+│   ├── diamond_reads.sh        04_CARD_ARG·05_VFDB_VF 공용 DIAMOND 실행부
+│   ├── assembly_common.sh      metaspades.sh·megahit.sh 공용부
+│   ├── contig_filter.py        컨티그 길이 필터 + 샘플명 붙이기
+│   └── assembly_stats.py       조립 요약표 (contigs, N50, …)
+├── input/                      (gitignore) 리드 링크
+├── logs/                       (gitignore) run_all.sh 통합 로그
+│
+├── 00_Shared/
+│   ├── 01_fastqc/              단계마다 스크립트 하나 + 그 출력
+│   ├── 02_multiqc/
+│   ├── 03_fastp/
+│   ├── 04_host_removal/
+│   └── 99_summary/
+│
+├── 01_Read_based/
+│   ├── 01_metaphlan/
+│   ├── 02_humann/
+│   ├── 03_merge/
+│   ├── 04_CARD_ARG/
+│   ├── 05_VFDB_VF/
+│   ├── 06_microbecensus/
+│   └── 07_percell/
+│
+└── 02_Assembly_based/
+    ├── 01_assembly/            metaspades.sh / megahit.sh — 골라서 쓴다
+    └── 02_Quast/
+        (03_dbcan, 04_mapping, 05_CARD_ARG, 06_VFDB_VF,
+         07_MAG, 08_genomad, 09_Plasmid, 10_Virus 는 번호만 예약)
 ```
 
 출력은 전부 `.gitignore` 에 걸려 있다. 저장소에 올라가는 건 스크립트뿐이다.

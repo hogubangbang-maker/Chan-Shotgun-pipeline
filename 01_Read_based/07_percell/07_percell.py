@@ -1,12 +1,12 @@
 """08  ARG·VF 정량 — RPKM 과 세포당 카피 수(copies/cell)
 
-05_CARD_ARG / 06_VFDB_VF 의 DIAMOND hit 을 모아 feature x 샘플 표로 만든다.
+04_CARD_ARG / 05_VFDB_VF 의 DIAMOND hit 을 모아 feature x 샘플 표로 만든다.
 
 두 단위를 모두 낸다.
   RPKM        — MicrobeCensus 없이 바로 나온다. 빠른 스크리닝용.
                 RPKM = hit리드수 / (slen_aa*3/1000 kb) / (2*nreads/1e6 백만리드)
                 분모에 숙주·사료 유래 리드가 남아 있으면 과소평가된다.
-  copies/cell — 07_microbecensus 가 끝나야 나온다. 보고용 주 단위.
+  copies/cell — 06_microbecensus 가 끝나야 나온다. 보고용 주 단위.
                 리드마다 기여 = 정렬길이(aa)/참조길이(aa) → 참조별 합 / GE
 
 hit 필터 (두 단위 공통)
@@ -15,17 +15,17 @@ hit 필터 (두 단위 공통)
   - ARG 는 제외 ARO 4개 (아래 EXCLUDE_ARO 주석 참고)
 
 입력
-  05_CARD_ARG/diamond/<S>_R{1,2}.tsv , <S>.nreads , <S>.done
-  06_VFDB_VF/diamond/<S>_R{1,2}.tsv  , <S>.nreads , <S>.done
-  07_microbecensus/microbecensus_summary.tsv        (있으면 copies/cell 도 계산)
+  04_CARD_ARG/diamond/<S>_R{1,2}.tsv , <S>.nreads , <S>.done
+  05_VFDB_VF/diamond/<S>_R{1,2}.tsv  , <S>.nreads , <S>.done
+  06_microbecensus/microbecensus_summary.tsv        (있으면 copies/cell 도 계산)
   CARD aro_index.tsv, VFDB .faa                     (주석)
 
-출력 (08_percell/tables/)
+출력 (07_percell/tables/)
   rpkm_arg_aro.tsv      rpkm_arg_class.tsv      rpkm_vf_gene.tsv      rpkm_vf_category.tsv
   percell_arg_aro.tsv   percell_arg_class.tsv   percell_vf_gene.tsv   percell_vf_category.tsv
   sample_summary.tsv    샘플별 리드쌍·GE·총 ARG/VF (두 단위)
 
-실행: bash 08_percell/08_percell.sh
+실행: bash 01_Read_based/07_percell/07_percell.sh
 """
 import os
 import re
@@ -35,7 +35,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import pandas as pd
 
-# ---- 환경에서 받는 값 (08_percell.sh 가 export 한다) -------------------------
+# ---- 환경에서 받는 값 (07_percell.sh 가 export 한다) -------------------------
 D_ARG = os.environ["D_ARG"]
 D_VF = os.environ["D_VF"]
 D_MC = os.environ["D_MC"]
@@ -229,7 +229,7 @@ def main():
     print("VF hit 수집")
     vf = collect(os.path.join(D_VF, "diamond"), False, "VF")
     if arg is None and vf is None:
-        sys.exit("ERROR: 05_CARD_ARG / 06_VFDB_VF 결과가 없습니다. 먼저 그 단계를 돌리세요.")
+        sys.exit("ERROR: 04_CARD_ARG / 05_VFDB_VF 결과가 없습니다. 먼저 그 단계를 돌리세요.")
 
     va = vf_annot() if vf is not None else None
 
@@ -255,7 +255,7 @@ def main():
             write_vf(vf_pc, "percell", va)
     else:
         arg_pc = vf_pc = None
-        print(f"copies/cell 건너뜀 — {mc_path} 가 없습니다 (07_microbecensus 를 돌리면 생깁니다)")
+        print(f"copies/cell 건너뜀 — {mc_path} 가 없습니다 (06_microbecensus 를 돌리면 생깁니다)")
 
     # ---- 샘플 요약 ----
     cols = {}

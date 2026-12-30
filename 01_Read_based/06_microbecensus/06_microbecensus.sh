@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  07  MicrobeCensus — 세포 수(genome equivalents, GE) 추정 (샘플 병렬)
+#  01_Read_based/06_microbecensus  MicrobeCensus — 세포 수(genome equivalents, GE) 추정 (샘플 병렬)
 #
 #  왜 필요한가: ARG·VF·기능 유전자를 "상대 비율"로만 보면, 분모가 군집 구성에
 #  따라 움직여서 비교가 흔들린다. GE 로 나누면 "세포당 카피 수"가 되어 단위가
@@ -9,13 +9,13 @@
 #  원리: 앞쪽 N 리드에서 30개 단일 카피 유전자 family 를 찾아 평균 유전체 크기
 #        (AGS)를 추정하고, GE = 전체 염기 수 / AGS.
 #
-#  입력 : 01_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
-#  출력 : 07_microbecensus/mc/<SAMPLE>.mc.txt
-#         07_microbecensus/microbecensus_summary.tsv
+#  입력 : 04_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
+#  출력 : 06_microbecensus/mc/<SAMPLE>.mc.txt
+#         06_microbecensus/microbecensus_summary.tsv
 #           sample, average_genome_size, total_bases, genome_equivalents
-#         07_microbecensus/logs/
+#         06_microbecensus/logs/
 #
-#  실행 : bash 07_microbecensus/07_microbecensus.sh
+#  실행 : bash 01_Read_based/06_microbecensus/06_microbecensus.sh
 #
 #  주의 1: 설치본은 Python 3 에서 rapsearch 출력을 bytes 로 받아 깨진다
 #          ('a bytes-like object is required'). mc_py3.py 가 그걸 우회한다.
@@ -27,11 +27,16 @@
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# config.sh 를 위로 올라가며 찾는다.
+# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
+# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
+_cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($STEP_DIR=$$STEP_DIR)" >&2; exit 1; }
 # shellcheck disable=SC1091
-source "$STEP_DIR/../config.sh"
+source "$_cfg/config.sh"
 
 IN_DIR=$D_HOST/fastq
-require_path "$IN_DIR" "01_host_removal 출력"
+require_path "$IN_DIR" "04_host_removal 출력"
 
 MC_DIR=$STEP_DIR/mc
 LOG_DIR=$STEP_DIR/logs
@@ -50,7 +55,7 @@ cat > "$WRAP" <<PY
 'a bytes-like object is required' 로 실패한다.
 설치된 패키지는 건드리지 않고, 이 프로세스 안에서만 subprocess.Popen 을
 텍스트 모드로 바꾼 뒤 원래 실행 스크립트를 그대로 돌린다.
-이 파일은 07_microbecensus.sh 가 매 실행마다 다시 쓴다 (경로 고정 방지).
+이 파일은 06_microbecensus.sh 가 매 실행마다 다시 쓴다 (경로 고정 방지).
 """
 import functools, runpy, subprocess
 subprocess.Popen = functools.partial(subprocess.Popen, universal_newlines=True)
