@@ -8,6 +8,59 @@ Illumina paired-end 샷건 메타게놈 분석 **프로토콜**. 특정 과제�
 
 ---
 
+## 목차
+
+| | |
+|---|---|
+| [빠른 시작](#빠른-시작) | 리드 위치만 주고 돌리기 |
+| [구조](#구조) | 왜 이렇게 나눴나 |
+| [단계](#단계) | 각 단계가 뭘 하나 (예약 번호 포함) |
+| [데이터 흐름](#데이터-흐름) | 어느 단계가 어느 출력을 읽나 |
+| [실행](#실행) | `run_all.sh` 쓰는 법 |
+| [새 데이터에 적용하기](#새-데이터에-적용하기) | 과제마다 바꾸는 네 가지 |
+| [환경](#환경-conda-env) | conda env 11개 |
+| [참조 데이터](#참조-데이터) | DB 경로·준비 |
+| [MetaPhlAn DB 버전](#metaphlan-db-버전을-고정하는-이유) | **가장 중요한 설계 결정** |
+| [조립](#조립-metaspades-와-megahit) | metaSPAdes vs MEGAHIT |
+| [도구 버전](#도구-버전) | 무엇을 왜 고정했나 |
+| [단위](#단위-rpkm-과-copiescell) | RPKM / copies/cell |
+| [최종 산출물](#최종-산출물) | 어떤 표가 남고 열이 뭔가 |
+| [공유 서버](#공유-서버에서-돌리기) | 코어·메모리 예절 |
+| [알아둘 것](#알아둘-것) | 설계상 함정 |
+| [로그](#로그는-어디-있나) | 로그·버전 기록 위치 |
+| [문제가 생기면](#문제가-생기면) | 증상별 대처 |
+| [파일 배치](#파일-배치) | 전체 트리 |
+
+---
+
+## 빠른 시작
+
+이 서버(`cbnu`)에서는 **리드 위치만 알려주면 된다.**
+
+```bash
+git clone https://github.com/hogubangbang-maker/Chan_Shotgun_pipeline.git
+cd Chan_Shotgun_pipeline
+
+mkdir -p input && ln -s /경로/to/fastq input/reads    # 리드 위치
+bash setup/setup_databases.sh check                   # DB 점검 (1초)
+nohup bash run_all.sh > run_all.out 2>&1 &            # 00_Shared + 01_Read_based
+```
+
+파일명이 `<샘플>_R1.fastq.gz` / `<샘플>_R2.fastq.gz` 규칙이면 더 건드릴 게 없다.
+아니면 `R1_SUF`/`R2_SUF` 를, 숙주가 돼지가 아니면 `HOST_BT2_IDX` 를 바꾼다
+(→ [새 데이터에 적용하기](#새-데이터에-적용하기)).
+
+조립은 무겁기 때문에 기본에 들어 있지 않다. 따로 부른다.
+
+```bash
+ASSEMBLER=megahit nohup bash run_all.sh asm > asm.out 2>&1 &
+```
+
+**다른 서버로 옮기려면** conda env 11개와 DB 를 따로 갖춰야 한다
+(→ [환경](#환경-conda-env), [참조 데이터](#참조-데이터)). 저장소에 들어 있는 건 스크립트뿐이다.
+
+---
+
 ## 구조
 
 큰 갈래가 위, 그 안에 단계가 들어간다. **단계마다 디렉터리 하나** — 그 안에 스크립트가 있고
@@ -90,6 +143,65 @@ Illumina paired-end 샷건 메타게놈 분석 **프로토콜**. 특정 과제�
 
 ---
 
+## 데이터 흐름
+
+어느 단계가 어느 단계의 출력을 읽는지. **선형이 아니다** — `00_Shared` 만 끝나면 그 아래가
+동시에 갈라진다.
+
+```
+input/reads  (<샘플>_R1.fastq.gz / _R2.fastq.gz)
+     │
+     ├──────────────────────────► 00_Shared/01_fastqc        raw/
+     │
+     └─► 00_Shared/03_fastp      fastq/*.fastp.fastq.gz
+              │
+              ├─────────────────► 00_Shared/01_fastqc        trimmed/
+              │
+              └─► 00_Shared/04_host_removal   fastq/*_clean_R{1,2}.fastq.gz
+                       │                      (HOST_BT2_IDX 가 비면 그대로 통과)
+                       ├─────────► 00_Shared/01_fastqc        clean/
+                       │                   └─► 00_Shared/02_multiqc   *multiqc_report.html
+                       │
+      ┌────────────────┼──────────────┬──────────────┬─────────────────────┐
+      │                │              │              │                     │
+  01_Read_based/   04_CARD_ARG    05_VFDB_VF   06_microbecensus    02_Assembly_based/
+   01_metaphlan     diamond/       diamond/     microbecensus_       01_assembly
+   profiles/*.tsv      │              │         summary.tsv        <도구>/contigs/*.fa
+      │                └──────┬───────┴──────────────┘                     │
+      ▼                       ▼                                            ▼
+  01_Read_based/        01_Read_based/07_percell                 02_Assembly_based/
+   02_humann             tables/{percell,rpkm}_*.tsv                02_Quast
+   humann/<S>/*.tsv                                              <도구>/report.html
+      │
+      ▼
+  01_Read_based/03_merge
+   tables/*.tsv  (metaphlan_*, humann_*, ko_*)
+```
+
+| 단계 | 입력 | 비고 |
+|---|---|---|
+| `00_Shared/03_fastp` | `input/reads` | 모든 것의 출발점 |
+| `00_Shared/04_host_removal` | `03_fastp/fastq` | 숙주 없으면 링크만 걸고 통과 |
+| `01_Read_based/01_metaphlan` | `04_host_removal/fastq` | |
+| `01_Read_based/02_humann` | `04_host_removal/fastq` + **`01_metaphlan/profiles`** | 프로필을 재사용해 MetaPhlAn 을 두 번 돌리지 않는다 |
+| `01_Read_based/03_merge` | `01_metaphlan/profiles` + `02_humann/humann` | 샘플별 결과를 하나의 표로 |
+| `01_Read_based/04_CARD_ARG` | `04_host_removal/fastq` | `01`·`02` 와 **동시 실행 가능** |
+| `01_Read_based/05_VFDB_VF` | `04_host_removal/fastq` | 〃 |
+| `01_Read_based/06_microbecensus` | `04_host_removal/fastq` | 〃 |
+| `01_Read_based/07_percell` | `04`+`05`+`06` 의 출력 | `06` 이 없으면 RPKM 만 내고 copies/cell 은 건너뛴다 |
+| `02_Assembly_based/01_assembly` | `04_host_removal/fastq` | 리드 기반과 완전히 독립 |
+| `02_Assembly_based/02_Quast` | `01_assembly/<도구>/contigs` | 컨티그가 있는 조립기를 알아서 찾는다 |
+
+`run_all.sh` 는 이 순서를 지켜 **순차로** 돌린다. 급하면 갈래를 나눠 동시에 띄워도 된다 —
+다만 `JOBS × THREADS` 합계가 서버 코어를 넘지 않게 할 것.
+
+```bash
+nohup bash run_all.sh metaphlan humann merge > a.out 2>&1 &
+nohup bash run_all.sh card vfdb microbecensus percell > b.out 2>&1 &
+```
+
+---
+
 ## 실행
 
 ```bash
@@ -162,6 +274,49 @@ export HOST_BT2_IDX=
 
 **전제:** Illumina paired-end. single-end 는 지원하지 않는다 — `00_Shared` 전부와
 `01_Read_based` 의 `04`~`06` 이 R1/R2 쌍을 전제한다.
+
+---
+
+## 환경 (conda env)
+
+스크립트는 conda env 를 **이름으로** 부른다. `config.sh` 의 `ENV_*` 가 그 이름이고,
+`CONDA_BASE` 가 miniconda 위치다. env 를 activate 하지 않고 돌려도 된다 — 각 단계가
+알아서 자기 env 를 쓴다.
+
+```bash
+export CONDA_BASE=/home/cbnu/miniconda3     # 기본값
+export ENV_METAPHLAN=metaphlan41            # env 이름이 다르면 여기만 바꾼다
+```
+
+이 서버에는 아래 11개가 **이미 다 있다.** 없으면 그 단계 시작할 때 바로 멈추고
+`ERROR: conda env 없음: <이름>` 을 찍는다 — 몇 시간 돌리다 중간에 죽지 않게.
+
+| env | 도구 | 쓰는 단계 |
+|---|---|---|
+| `fastqc` | FastQC 0.12.1 | `00_Shared/01_fastqc` |
+| `multiqc` | MultiQC 1.33 | `00_Shared/02_multiqc` |
+| `fastp` | fastp 1.1.0 | `00_Shared/03_fastp` |
+| `bowtie2` | bowtie2 2.5.5 + samtools 1.24 | `00_Shared/04_host_removal` |
+| `metaphlan41` | MetaPhlAn 4.1.1 | `01_Read_based/01_metaphlan` |
+| `humann` | HUMAnN 3.9 | `01_Read_based/02_humann`, `03_merge` |
+| `dbcan` | DIAMOND 2.2.8 | `01_Read_based/04_CARD_ARG`, `05_VFDB_VF` |
+| `microbecensus` | MicrobeCensus 1.1.0 | `01_Read_based/06_microbecensus` |
+| `spades43` | SPAdes 4.3.0 | `02_Assembly_based/01_assembly/metaspades.sh` |
+| `megahit` | MEGAHIT 1.2.9 | `02_Assembly_based/01_assembly/megahit.sh` |
+| `quast` | QUAST 5.3.0 | `02_Assembly_based/02_Quast` |
+
+집계용 파이썬(pandas 필요)은 전용 env 를 만들지 않고 있는 걸 가리킨다.
+
+```bash
+export PY_PANDAS=$CONDA_BASE/envs/metaphlan42/bin/python   # 기본값
+```
+
+**예약 단계의 도구도 이 서버에는 대부분 깔려 있다** — `dbcan` `metabat2` `semibin2`
+`dastool` `checkm2` `gtdbtk` `drep` `genomad` `check_v` `mob_suite` `plasmidfinder` `coverm`.
+스크립트만 쓰면 된다. (`rgi`, `iphop` 은 아직 없다.)
+
+> 다른 서버로 옮기면 이 11개를 직접 만들어야 한다. env 생성 스크립트는 아직 없다 —
+> 지금은 이 서버 기준 프로토콜이다.
 
 ---
 
@@ -269,24 +424,13 @@ QUAST 는 **참조 유전체 없이** 돈다. 메타게놈에는 "정답" 유전
 
 ## 도구 버전
 
-이 서버에 깔린 것을 그대로 쓴다. `config.sh` 의 `ENV_*` 가 conda env 이름을 가리킨다.
+이 서버에 깔린 것을 그대로 쓴다 — 버전 목록은 [환경](#환경-conda-env) 절에 있다.
+**실제로 돈 버전은 각 단계의 `VERSIONS.txt`** 에 남으니, 논문에 적을 땐 거기서 긁어올 것.
 
-| 도구 | 버전 | env |
-|---|---|---|
-| FastQC | 0.12.1 | `fastqc` |
-| MultiQC | 1.33 | `multiqc` |
-| fastp | 1.1.0 | `fastp` |
-| bowtie2 / samtools | 2.5.5 / 1.24 | `bowtie2` |
-| **MetaPhlAn** | **4.1.1** | `metaphlan41` |
-| HUMAnN | 3.9 | `humann` |
-| DIAMOND | 2.2.8 | `dbcan` |
-| MicrobeCensus | 1.1.0 | `microbecensus` |
-| SPAdes | 4.3.0 | `spades43` |
-| MEGAHIT | 1.2.9 | `megahit` |
-| QUAST | 5.3.0 | `quast` |
-
-MetaPhlAn 4.1.1 은 **일부러** 고정한 것이다. 4.2·4.3 이 나와 있지만 HUMAnN 이 3.9 에
-머무르는 한 올려서 얻는 것보다 잃는 게 크다 — 위의 DB 버전 절 참고.
+올리지 않는 이유가 하나 있다. **MetaPhlAn 4.1.1 은 일부러 고정한 것**이다. 4.2·4.3 이
+나와 있지만 HUMAnN 이 3.9 에 머무르는 한 올려서 얻는 것보다 잃는 게 크다 —
+위의 [DB 버전 절](#metaphlan-db-버전을-고정하는-이유) 참고. 나머지 도구는 올려도
+결과 해석이 달라지지 않지만, 한 과제 안에서는 섞지 말 것.
 
 ---
 
@@ -307,6 +451,75 @@ copies/cell 은 MicrobeCensus 의 genome equivalents 로 나눠 "세포당 몇 �
 세균 비율이 낮은 시료(소장, 피부, 조직)에서 뚜렷하다.
 
 hit 필터는 두 단위가 같다 — 정렬 ≥ `MIN_AA` aa, 리드당 bitscore 최고 1개, `EXCLUDE_ARO` 제외.
+
+---
+
+## 최종 산출물
+
+이 프로토콜이 끝나면 아래 표들이 남는다. 전부 **행 = feature, 열 = 샘플** 형태라
+R·파이썬으로 바로 읽어서 군을 나누든 그림을 그리든 하면 된다.
+
+### `01_Read_based/03_merge/tables/` — 분류·기능
+
+| 파일 | 행 | 단위 |
+|---|---|---|
+| `metaphlan_merged.tsv` | 전 분류 단계 (`clade_name`) | 상대존재비 % |
+| `metaphlan_phylum.tsv` / `_genus.tsv` / `_species.tsv` | 해당 단계만 | 상대존재비 % |
+| `humann_genefamilies.tsv` | UniRef90 | RPK |
+| `humann_genefamilies_cpm.tsv` | UniRef90 | **CPM** |
+| `humann_genefamilies_cpm_{stratified,unstratified}.tsv` | 종별 분해 / 합계 | CPM |
+| `humann_pathabundance*.tsv` | MetaCyc pathway | RPK, CPM |
+| `humann_pathcoverage.tsv` | MetaCyc pathway | 0–1 |
+| `ko_rpk.tsv` / `ko_cpm.tsv` | KEGG KO | RPK, CPM |
+| `ko_cpm_{stratified,unstratified}.tsv` | 종별 분해 / 합계 | CPM |
+
+`metaphlan_species.tsv` 의 `clade_name` 은 전체 계통 경로를 그대로 쓴다
+(`k__Bacteria|p__…|s__Lactobacillus_amylovorus`). 종명만 필요하면 `|` 로 잘라서 마지막 조각을 쓴다.
+
+**stratified / unstratified** — HUMAnN 결과는 `UniRef90_xxx` (합계) 행과
+`UniRef90_xxx|g__Bacteroides.s__B_uniformis` (어느 종이 기여했는지) 행이 섞여 있다.
+보통 쓰는 건 unstratified 쪽이고, "이 기능을 누가 하고 있나"를 볼 때 stratified 를 쓴다.
+`UNMAPPED`·`UNINTEGRATED` 행이 들어 있으니 비율을 계산하기 전에 뺄지 결정할 것.
+
+### `01_Read_based/07_percell/tables/` — ARG·VF 정량
+
+같은 내용을 두 단위로 낸다. `percell_*` = copies/cell, `rpkm_*` = RPKM.
+
+| 파일 | 행 | 추가 열 |
+|---|---|---|
+| `percell_arg_aro.tsv` | ARO 하나 = 유전자 하나 | `gene`, `drug_class` |
+| `percell_arg_class.tsv` | 약제 계열 (`drug_class`) | |
+| `percell_vf_gene.tsv` | VF 유전자 (`KPHS_35590 \| Capsule (VF0560)`) | |
+| `percell_vf_category.tsv` | VF 범주 (Adherence, Toxin …) | |
+| `sample_summary.tsv` | **샘플 하나 = 한 행** | 아래 참고 |
+
+`sample_summary.tsv` 는 방향이 반대다 (행 = 샘플). 전체 그림을 한눈에 보는 표다.
+
+```
+sample  read_pairs  ARG_hit_reads  ARG_rpkm_total  VF_hit_reads  VF_rpkm_total  GE  ARG_per_cell  VF_per_cell
+```
+
+`GE` 가 MicrobeCensus 의 genome equivalents — copies/cell 의 분모다.
+`06_microbecensus` 를 안 돌렸으면 `GE`·`*_per_cell` 열이 비고 `percell_*.tsv` 는 안 만들어진다.
+
+### `00_Shared/99_summary/` — 점검표
+
+| 파일 | 내용 |
+|---|---|
+| `pipeline_summary.tsv` | 샘플별 리드 수 변화 (raw → trimmed → clean), 숙주 제거율 |
+| `step_completeness.tsv` | 샘플 × 단계 통과 여부 |
+
+**무엇도 자동으로 버리지 않는다.** 기준에 걸리는 샘플을 알려줄 뿐이고,
+제외 여부는 과제에서 정할 일이다.
+
+### `02_Assembly_based/` — 조립
+
+| 파일 | 내용 |
+|---|---|
+| `01_assembly/<도구>/contigs/<샘플>.contigs.fa` | 최종 컨티그 (`MIN_CONTIG` 이상, 이름에 샘플명) |
+| `01_assembly/<도구>/assembly_stats.tsv` | contigs, total_bp, longest_bp, N50, ≥5kb, ≥50kb |
+| `02_Quast/<도구>/report.html` | QUAST 보고서 |
+| `02_Quast/assembly_comparison.tsv` | 두 조립기를 돌렸으면 나란히 비교 |
 
 ---
 
@@ -354,6 +567,83 @@ R1+R2 를 `cat` 으로 합치기 때문이다. 합친 파일은 샘플이 끝나
 
 **`99_summary` 는 자동으로 아무것도 버리지 않는다.** 기준에 걸리는 샘플을 알려줄 뿐이다.
 무엇을 제외할지는 과제에서 정할 일이다.
+
+---
+
+## 로그는 어디 있나
+
+```
+logs/run_<날짜>_<시각>.log          run_all.sh 통합 로그 (모든 단계)
+<갈래>/<단계>/logs/<샘플>.*.log     샘플별 도구 로그
+<갈래>/<단계>/run.out               집계 스크립트 출력
+<갈래>/<단계>/VERSIONS.txt          그 단계가 실제로 쓴 도구·DB·파라미터
+<갈래>/<단계>/timing.tsv            샘플별 소요시간
+```
+
+`VERSIONS.txt` 는 단계가 끝날 때마다 다시 쓴다. **논문에 적을 버전·파라미터는 여기서
+긁어오면 된다** — 기억이나 이 README 가 아니라, 그때 실제로 돈 값이다.
+조립은 한 디렉터리에 조립기가 둘이라 `VERSIONS.metaspades.txt` 처럼 도구별로 나뉜다.
+
+---
+
+## 문제가 생기면
+
+**`ERROR: config.sh 를 찾을 수 없습니다`**
+스크립트를 저장소 밖으로 복사해서 돌렸다. 각 스크립트는 자기 위치에서 위로 올라가며
+`config.sh` 를 찾는다 — 저장소 안에서 돌려야 한다. (경로를 `../..` 처럼 세어서 박아두면
+디렉터리를 한 겹 옮길 때마다 조용히 깨진다. 이 저장소가 실제로 그 버그로 전 스크립트가
+안 돌던 적이 있어서 탐색 방식으로 바꿨다.)
+
+**`ERROR: conda env 없음: <이름>`**
+`conda env list` 로 확인하고 `config.sh` 의 해당 `ENV_*` 를 실제 이름으로 바꾼다.
+단계 시작 직후에 멈추므로 몇 시간 버리지는 않는다.
+
+**MetaPhlAn 이 멈춘 것 같다 — 몇 분째 아무 출력이 없다**
+멈춘 게 아니라 **인덱스를 올리는 중**이다. `mpa_vJun23` 은 수 GB짜리라 첫 로딩에 몇 분
+걸린다. `ps -eo pid,etime,cmd | grep bowtie2` 로 살아 있는지 확인할 것 — 돌고 있으면
+기다리면 된다. 로그가 안 늘어난다고 실패로 단정하지 말 것.
+
+**`SGB 매핑 경고: ...% 가 Jun23 맵에 없습니다`**
+MetaPhlAn DB 와 HUMAnN 버전이 어긋났다. → [MetaPhlAn DB 버전을 고정하는 이유](#metaphlan-db-버전을-고정하는-이유).
+5 % 아래면 보통 무시해도 되고, 그보다 크면 DB 를 `vJun23_202307` 로 되돌리는 게 맞다.
+
+**`03_merge` 가 `Zero gene tables were found to join` 을 찍는다**
+`02_humann` 이 샘플별 하위 디렉터리에 결과를 쓰는데 `humann_join_tables` 는 기본으로
+하위 디렉터리를 안 뒤진다. 지금은 `--search-subdirectories` 를 넣어 두었고 결과 파일
+존재까지 확인하지만, 이 메시지가 보이면 `02_humann/humann/<샘플>/` 에 `*_genefamilies.tsv`
+가 실제로 있는지부터 볼 것. (예전에 이 단계가 **exit 0 으로 조용히** 넘어간 적이 있다.)
+
+**`02_multiqc` 가 리포트를 0개 찾는다**
+MultiQC 는 앞 단계의 로그·zip 을 읽는다. `00_Shared/01_fastqc/{raw,trimmed,clean}/` 에
+`*_fastqc.zip` 이 있는지 확인할 것. FastQC 를 안 돌렸거나, 돌렸다고 표시됐지만 실제로는
+안 돌았을 수 있다 — 후자라면 `01_fastqc` 디렉터리의 리포트 **개수**를 직접 세어 본다.
+
+**`02_humann` 이 디스크 부족으로 샘플을 멈춘다**
+HUMAnN 은 단일 파일 입력만 받아서 R1+R2 를 합친다 → 샘플당 원본 2배. 동시에
+`HUMANN_JOBS` 개가 존재한다. `MIN_DISK_GB`(기본 50) 아래로 떨어지면 그 샘플을 멈춘다.
+`HUMANN_JOBS` 를 줄이거나 공간을 비울 것.
+
+**metaSPAdes 가 중간에 죽었다**
+그냥 다시 실행하면 `--continue` 로 이어붙는다 (`params.txt` 가 남아 있고 `contigs.fasta` 가
+없으면 자동). 메모리 때문이면 `ASM_MEM_GB` 를 올리거나 `ASM_JOBS` 를 줄인다. metaSPAdes 는
+상한을 넘으면 스스로 멈추므로 **상한을 꼭 둘 것** — 안 두면 서버를 OOM 으로 죽인다.
+
+**MEGAHIT 이 `output directory already exists` 로 거부한다**
+실패한 찌꺼기가 남아 있는 것이다. 스크립트가 재실행 시 알아서 지우고 처음부터 돌린다
+(MEGAHIT 은 metaSPAdes 와 달리 이어서 돌리기를 지원하지 않는다).
+
+**`ERROR: 알 수 없는 단계: <이름>`**
+`bash run_all.sh list` 로 이름을 확인한다. 오타는 **돌리기 전에** 전부 걸러낸다 —
+10번째 단계에서 오타로 멈추면 앞의 몇 시간이 아깝기 때문이다.
+
+**결과가 비어 있는데 실패인가?**
+ARG 나 VF 가 하나도 없는 샘플은 정상적으로 빈 결과를 낸다. 그래서 완료 판정을 파일 크기가
+아니라 `.done` 표시나 내용 확인으로 한다. `99_summary/step_completeness.tsv` 로 어느 샘플이
+어느 단계를 통과했는지 본다.
+
+**중간에 멈췄다 / 다시 돌리고 싶다**
+모든 단계가 이어서 돌릴 수 있다. 끝난 샘플은 건너뛰므로 그냥 같은 명령을 다시 실행하면
+된다. 특정 샘플만 다시 돌리려면 그 샘플의 출력과 `.done` 을 지우고 실행한다.
 
 ---
 
