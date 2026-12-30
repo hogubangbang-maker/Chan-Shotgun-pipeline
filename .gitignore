@@ -1,0 +1,41 @@
+# =============================================================================
+#  출력은 단계 디렉터리 안에 쌓인다. 저장소에는 스크립트만 올라간다.
+# =============================================================================
+
+# 원시·중간 리드
+input/
+*/fastq/
+*/_combined_tmp/
+
+# 단계별 산출물
+02_metaphlan/profiles/
+02_metaphlan/mapout/
+02_metaphlan/sam/
+03_humann/humann/
+04_merge/tables/
+04_merge/ko_per_sample/
+05_CARD_ARG/diamond/
+06_VFDB_VF/diamond/
+07_microbecensus/mc/
+08_percell/tables/
+
+# 로그·요약·실행 기록 (돌린 사람마다 달라지는 것)
+*/logs/
+*/VERSIONS.txt
+00_fastp/fastp_summary.tsv
+01_host_removal/host_removal_summary.tsv
+03_humann/timing.tsv
+07_microbecensus/microbecensus_summary.tsv
+07_microbecensus/mc_py3.py
+
+# 잡동사니
+*.tmp
+*.done
+*.nreads
+__pycache__/
+.Rhistory
+.RData
+
+# 09_summary 산출물
+09_summary/*.tsv
+09_summary/run.out
