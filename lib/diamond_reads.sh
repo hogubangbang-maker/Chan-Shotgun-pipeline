@@ -1,16 +1,12 @@
 #!/bin/bash
 # =============================================================================
-#  lib/diamond_reads.sh — 04_CARD_ARG 와 05_VFDB_VF 가 함께 쓰는 DIAMOND 실행부
+#  lib/diamond_reads.sh  04_CARD_ARG · 05_VFDB_VF 공용 DIAMOND 실행부
 #
-#  두 단계는 DB 만 다르고 명령은 같다. 한 군데서 고치면 양쪽에 반영되도록 뺀다.
-#  source 해서 diamond_screen_reads 를 호출한다.
+#  직접 실행하지 않는다. 두 단계가 source 해서 쓴다.
 #
-#  리드(번역) → 단백질 DB blastx. R1, R2 를 따로 돌린다.
-#  --max-target-seqs 1 로 리드당 최고 hit 하나만 받고, 집계 단계(07_percell)에서
-#  다시 bitscore 최고 1개로 거른다 (R1/R2 를 합칠 때 중복 제거).
-#
-#  outfmt 6 열 순서는 07_percell 이 그대로 전제한다. 바꾸면 양쪽을 같이 고칠 것:
-#    qseqid sseqid pident length evalue bitscore slen
+#  쓰는 쪽에서:
+#     DMND_DB=<.dmnd>  DMND_LABEL=<이름>  source "$LIB_DIR/diamond_reads.sh"
+#     diamond_run_all
 # =============================================================================
 
 # diamond_screen_reads <DB> <OUT_DIR> <LOG_DIR> <TAG>

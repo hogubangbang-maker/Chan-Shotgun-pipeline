@@ -1,35 +1,23 @@
 #!/bin/bash
 # =============================================================================
-#  01_Read_based/03_merge  Merge — 샘플별 결과를 "샘플 x feature" 표로 합친다
+#  01_Read_based/03_merge  샘플별 결과를 하나의 표로
 #
-#  env 를 번갈아 켜지 않고 각 env 의 실행 파일을 직접 부른다
-#  (merge_metaphlan_tables.py 는 metaphlan env, humann_* 는 humann env 에 있다).
-#
-#  입력 : 01_metaphlan/profiles/*_profile.tsv
-#         02_humann/humann/<SAMPLE>/<SAMPLE>_*.tsv
-#  출력 : 03_merge/tables/
-#    분류 (MetaPhlAn)
-#      metaphlan_merged.tsv                 전 수준 통합 (relative abundance, %)
-#      metaphlan_{species,genus,phylum}.tsv  수준별로 자른 것
-#    기능 (HUMAnN)
-#      humann_{genefamilies,pathabundance,pathcoverage}.tsv   RPK / 원단위
-#      humann_{genefamilies,pathabundance}_cpm.tsv            CPM 정규화
-#      *_unstratified.tsv / *_stratified.tsv                  종별 기여 분리
-#    KEGG
-#      ko_rpk.tsv   ko_cpm.tsv   ko_cpm_unstratified.tsv
+#  입력 : 01_metaphlan/profiles/ , 02_humann/humann/
+#  출력 : tables/metaphlan_{merged,phylum,genus,species}.tsv   상대존재비 %
+#         tables/humann_genefamilies*.tsv                      RPK, CPM
+#         tables/humann_path{abundance,coverage}*.tsv
+#         tables/ko_{rpk,cpm}*.tsv                             KEGG KO
 #
 #  실행 : bash 01_Read_based/03_merge/03_merge.sh
 #
-#  단위: HUMAnN 은 CPM 을 주 단위로 쓴다 (리드 깊이 보정).
-#        세포당 카피수(copies/cell)가 필요하면 06_microbecensus → 07_percell.
+#  모든 표가 행=feature, 열=샘플이다. CPM 표는 stratified(종별 기여) 와
+#  unstratified(합계) 로 나눠 함께 낸다.
+#  KO 변환은 config.sh 의 KO_MAP 이 있을 때만 한다 (없으면 그 부분만 건너뜀).
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# config.sh 를 위로 올라가며 찾는다.
-# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
-# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
 _cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
-[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($STEP_DIR=$$STEP_DIR)" >&2; exit 1; }
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다" >&2; exit 1; }
 # shellcheck disable=SC1091
 source "$_cfg/config.sh"
 
@@ -87,16 +75,11 @@ if [ "$NHUM" -eq 0 ]; then
 fi
 log "HUMAnN 병합 — $NHUM samples"
 
-# --search-subdirectories 가 반드시 있어야 한다.
-# 02_humann 은 샘플마다 폴더를 만들어 humann/<S>/<S>_*.tsv 로 쓰는데,
-# humann_join_tables 는 기본적으로 --input 바로 밑만 보고 하위 폴더를 뒤지지 않는다.
-# 빼면 "Zero gene tables were found to join" 을 찍고도 **종료코드 0 으로 끝나서**,
-# 파일이 없는 채로 다음 단계가 돌아간다.
+# humann_join_tables 는 하위 폴더를 뒤지지 않는다 (--search-subdirectories 필수).
 for t in genefamilies pathabundance pathcoverage; do
     run_nice "$HUM_BIN/humann_join_tables" --input "$HUM_DIR" --search-subdirectories \
         --output "$OUT/humann_$t.tsv" --file_name "$t" \
         > "$LOG_DIR/join_$t.log" 2>&1
-    # join 이 조용히 실패할 수 있으므로 결과 파일을 직접 확인한다
     [ -s "$OUT/humann_$t.tsv" ] \
         || { echo "ERROR: humann_$t.tsv 가 만들어지지 않았습니다 — $LOG_DIR/join_$t.log 확인" >&2; exit 1; }
     log "  joined: humann_$t.tsv ($(( $(wc -l < "$OUT/humann_$t.tsv") - 1 )) rows)"
@@ -185,3 +168,11 @@ PY
 
 log "DONE -> $OUT"
 ls -la "$OUT" | tail -n +2
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# humann_join_tables / humann_renorm_table : $HUM_BIN"
+    echo "# merge_metaphlan_tables                   : $MPA_BIN"
+    echo "# KO 매핑    : ${KO_MAP:-(없음 — KO 변환 건너뜀)}"
+    echo "# 정규화     : CPM (humann_renorm_table --units cpm)"
+} > "$STEP_DIR/VERSIONS.txt"

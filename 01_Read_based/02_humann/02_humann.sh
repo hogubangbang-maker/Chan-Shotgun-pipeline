@@ -2,34 +2,25 @@
 # =============================================================================
 #  01_Read_based/02_humann  HUMAnN — 기능 프로필 (샘플 병렬)
 #
-#  MetaPhlAn 을 다시 돌리지 않는다. 01_metaphlan 의 프로필을
-#  --taxonomic-profile 로 넘겨서 pangenome 선별 단계를 건너뛴다.
-#  (HUMAnN 이 내부에 들고 있는 MetaPhlAn 은 3.0.14 라서, 그냥 두면 구버전으로
-#   다시 돌린다. 반드시 넘겨야 한다.)
-#
-#  HUMAnN 은 단일 파일 입력만 받으므로 R1+R2 를 cat 으로 합쳐서 넣는다.
-#  합친 파일은 샘플이 끝나는 즉시 지운다 (샘플당 원본 2배 디스크).
-#
 #  입력 : 04_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
 #         01_metaphlan/profiles/<SAMPLE>_profile.tsv
-#  출력 : 02_humann/humann/<SAMPLE>/<SAMPLE>_{genefamilies,pathabundance,pathcoverage}.tsv
-#         02_humann/logs/<SAMPLE>.humann.log
-#         02_humann/timing.tsv            샘플당 소요 초
+#  출력 : humann/<SAMPLE>/<SAMPLE>_{genefamilies,pathabundance,pathcoverage}.tsv
+#         logs/<SAMPLE>.humann.log
 #
 #  실행 : bash 01_Read_based/02_humann/02_humann.sh
-#         JOBS=2 THREADS=12 bash 01_Read_based/02_humann/02_humann.sh
+#         HUMANN_JOBS=1 HUMANN_THREADS=16 bash 01_Read_based/02_humann/02_humann.sh
 #
-#  주의: HUMAnN 은 샘플당 메모리를 많이 쓴다 (UniRef90 DIAMOND 검색).
-#        JOBS 를 3 이상으로 올리기 전에 free -g 로 여유를 확인할 것.
+#  01_metaphlan 의 프로필을 --taxonomic-profile 로 넘겨 MetaPhlAn 재실행을
+#  건너뛴다. 넘기지 않으면 HUMAnN 이 내장 MetaPhlAn 3.0.14 로 다시 돌린다.
+#
+#  **샘플당 원본 2배의 디스크를 쓴다** — HUMAnN 이 단일 파일 입력만 받아서
+#  R1+R2 를 합치기 때문이다. 남은 공간이 MIN_DISK_GB(기본 50) 아래면 멈춘다.
 # =============================================================================
 set -eo pipefail
 START=$(date +%s)
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# config.sh 를 위로 올라가며 찾는다.
-# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
-# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
 _cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
-[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($STEP_DIR=$$STEP_DIR)" >&2; exit 1; }
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다" >&2; exit 1; }
 # shellcheck disable=SC1091
 source "$_cfg/config.sh"
 
@@ -102,8 +93,6 @@ if pa >= 5:
 PY
 fi
 
-# STEP_DIR 도 export 한다 — run_humann 이 xargs 서브셸에서 돌기 때문에,
-# 빼면 df 검사와 timing.tsv 경로가 빈 문자열이 되어 전 샘플이 실패한다.
 export STEP_DIR IN_DIR MPA_DIR OUT_BASE LOG_DIR TMP_BASE THREADS MIN_DISK_GB NICE TASKSET
 
 # DB 경로를 config 에서 지정했을 때만 옵션으로 넘긴다 (비우면 HUMAnN 기본 경로)
@@ -169,3 +158,15 @@ rmdir "$TMP_BASE" 2>/dev/null || true
 NDONE=$(ls -1 "$OUT_BASE"/*/*_pathabundance.tsv 2>/dev/null | wc -l)
 log "DONE — ${NDONE}/${#SAMPLES[@]} samples (총 $(( ($(date +%s) - START) / 60 ))분) -> $OUT_BASE"
 [ "$NDONE" -eq "${#SAMPLES[@]}" ] || log "주의: 끝나지 않은 샘플이 있습니다. $LOG_DIR/run.out 에서 FAIL 확인"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# humann     : $(humann --version 2>&1 | head -1)  ($(command -v humann))"
+    echo "# nucleotide : ${HUMANN_NUC_DB:-(HUMAnN 기본 경로)}"
+    echo "# protein    : ${HUMANN_PROT_DB:-(HUMAnN 기본 경로)}"
+    echo "# 분류 프로필: $MPA_DIR  (--taxonomic-profile 로 재사용, MetaPhlAn 재실행 안 함)"
+    # 이 스크립트는 HUMANN_JOBS/HUMANN_THREADS 를 JOBS/THREADS 로 받아 쓴다.
+    # 원래 이름을 그대로 찍으면 기본값으로 돌았을 때 빈 칸이 나온다.
+    echo "# jobs       : HUMANN_JOBS=$JOBS x HUMANN_THREADS=$THREADS"
+    echo "# 디스크 하한: ${MIN_DISK_GB}GB"
+} > "$STEP_DIR/VERSIONS.txt"

@@ -22,7 +22,7 @@
 #  **조립은 기본에 넣지 않았다.** metaSPAdes 는 샘플당 수 시간에 수십~수백 GB 를
 #  쓴다. 공유 서버에서 `bash run_all.sh` 한 줄이 그걸 조용히 띄우면 안 되므로,
 #  조립은 `asm` 이나 `all`, 또는 이름으로 명시해야 돌아간다. 돌리기 전에 config.sh 의
-#  ASSEMBLER / ASM_JOBS / ASM_MEM_GB 를 반드시 확인할 것.
+#  ASM_JOBS / ASM_MEM_GB 를 반드시 확인할 것.
 #
 #  시작 전에 반드시:
 #    1. config.sh 의 READS_DIR 이 원시 fastq 를 가리키는지 확인
@@ -53,27 +53,17 @@ declare -A STEPS=(
     [microbecensus]=$D_MC/06_microbecensus.sh
     [percell]=$D_PERCELL/07_percell.sh
 
-    [metaspades]=$D_ASM/metaspades.sh
-    [megahit]=$D_ASM/megahit.sh
+    [assembly]=$D_ASM/01_assembly.sh
     [quast]=$D_QUAST/02_Quast.sh
 )
 
 # ---- 실행 순서 ---------------------------------------------------------------
-# fastqc 와 multiqc 는 일부러 전처리 **뒤에** 한 번 더 돈다. fastqc 는 그 시점에
-# 있는 리드를 전부 보므로, 처음에는 raw 만, 두 번째에는 trimmed·clean 까지 채운다.
-# 이미 만든 보고서는 건너뛰므로 낭비가 없다. 그래야 MultiQC 한 장에
-# raw → trimmed → clean 이 다 들어간다.
+# fastqc 가 두 번 들어간다 — raw 를 보고, 전처리 뒤 trimmed·clean 까지 채운다.
 SHARED_ORDER=(fastqc fastp host_removal fastqc multiqc)
 READ_ORDER=(metaphlan humann merge card vfdb microbecensus percell summary)
 
-# 조립기는 config.sh 의 ASSEMBLER 가 고른다 (직접 이름으로 부르면 그게 우선).
-case "$ASSEMBLER" in
-    metaspades) ASM_TOOLS=(metaspades) ;;
-    megahit)    ASM_TOOLS=(megahit) ;;
-    both)       ASM_TOOLS=(metaspades megahit) ;;
-    *) echo "ERROR: ASSEMBLER='$ASSEMBLER' (metaspades|megahit|both 중 하나)" >&2; exit 1 ;;
-esac
-ASM_ORDER=("${ASM_TOOLS[@]}" quast)
+# 조립기는 metaSPAdes 하나다 — 고르는 설정이 없다 (config.sh 참고).
+ASM_ORDER=(assembly quast)
 
 case "${1:-}" in
     "")       WANT=("${SHARED_ORDER[@]}" "${READ_ORDER[@]}") ;;
@@ -84,7 +74,7 @@ case "${1:-}" in
     list)
         echo "00_Shared         : ${SHARED_ORDER[*]}"
         echo "01_Read_based     : ${READ_ORDER[*]}"
-        echo "02_Assembly_based : metaspades megahit quast"
+        echo "02_Assembly_based : ${ASM_ORDER[*]}"
         exit 0 ;;
     *)        WANT=("$@") ;;
 esac
@@ -114,7 +104,7 @@ echo " 코어   : JOBS=$JOBS x THREADS=$THREADS = $((JOBS*THREADS)) / $(nproc)  
 echo " 숙주   : ${HOST_BT2_IDX:-(없음 — host_removal 을 건너뜁니다)}"
 echo " 단계   : ${WANT[*]}"
 for k in "${WANT[@]}"; do
-    case $k in metaspades|megahit)
+    case $k in assembly)
         echo " 조립   : ASM_JOBS=$ASM_JOBS x ASM_THREADS=$ASM_THREADS, 메모리 상한 $((ASM_JOBS*ASM_MEM_GB))GB, 최소 컨티그 ${MIN_CONTIG}bp"
         break ;;
     esac

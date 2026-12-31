@@ -1,28 +1,17 @@
 #!/bin/bash
 # =============================================================================
-#  00_Shared/02_multiqc  MultiQC — 모든 도구의 로그를 한 장짜리 보고서로 모은다
+#  00_Shared/02_multiqc  MultiQC — 모든 도구의 로그를 한 장으로
 #
-#  이 단계도 **여러 번 돌리도록** 만들어졌다. 돌리는 시점까지 나와 있는 것을
-#  전부 긁어모으므로, 전처리 직후 한 번, 전 단계가 끝난 뒤 다시 한 번 돌리면
-#  된다. 보고서는 그때마다 덮어쓴다.
-#
-#  모으는 것 (있는 것만)
-#    00_Shared/01_fastqc/{raw,trimmed,clean}   FastQC
-#    00_Shared/03_fastp/logs/*.json            fastp — 어댑터·품질 필터 통계
-#    00_Shared/04_host_removal/logs/*.log      bowtie2 — 숙주 정렬률
-#    01_Read_based/02_humann/logs              HUMAnN
-#    02_Assembly_based/02_Quast/<도구>         QUAST (02_Quast 를 돌린 뒤)
-#
-#  경로는 전부 config.sh 의 D_* 를 쓴다. 단계를 다른 갈래로 옮겨도 안 깨진다.
-#
-#  출력 : 02_multiqc/multiqc_report.html     ← 이거 하나만 열면 된다
-#         02_multiqc/multiqc_data/           파싱된 수치 (tsv)
+#  출력 : multiqc_report.html     ← 이거 하나만 열면 된다
+#         multiqc_data/           파싱된 수치 (tsv)
 #
 #  실행 : bash 00_Shared/02_multiqc/02_multiqc.sh
+#
+#  FastQC · fastp · bowtie2 · HUMAnN · QUAST 중 **그때까지 나와 있는 것**을
+#  모은다. 여러 번 돌려도 되고, 돌릴 때마다 보고서를 덮어쓴다.
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# config.sh 를 위로 올라가며 찾는다.
 _cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
 [ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다" >&2; exit 1; }
 # shellcheck disable=SC1091
@@ -59,3 +48,9 @@ RPT=$(ls -1 "$STEP_DIR"/*multiqc_report.html 2>/dev/null | head -1)
 [ -s "$RPT" ] || { echo "ERROR: 보고서가 만들어지지 않았습니다 — $STEP_DIR/multiqc.log 확인" >&2; exit 1; }
 log "DONE -> $RPT"
 grep -E "Found|samples" "$STEP_DIR/multiqc.log" | tail -5 || true
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# multiqc    : $(multiqc --version 2>&1 | head -1)  ($(command -v multiqc))"
+    echo "# 입력 경로  : ${SRCS[*]}"
+} > "$STEP_DIR/VERSIONS.txt"

@@ -1,22 +1,21 @@
 #!/bin/bash
 # =============================================================================
-#  00_Shared/03_fastp  fastp — Illumina paired-end 리드 트리밍 (샘플 병렬)
+#  00_Shared/03_fastp  fastp — 어댑터·품질 트리밍 (샘플 병렬)
 #
-#  입력 : $READS_DIR/<SAMPLE>$R1_SUF , <SAMPLE>$R2_SUF        (config.sh)
-#  출력 : 03_fastp/fastq/<SAMPLE>_R{1,2}.fastp.fastq.gz
-#         03_fastp/logs/<SAMPLE>.{json,html,log}
-#         03_fastp/fastp_summary.tsv       샘플별 before/after 리드 수·Q30·중복률
+#  입력 : $READS_DIR/<SAMPLE>$R1_SUF , <SAMPLE>$R2_SUF
+#  출력 : fastq/<SAMPLE>_R{1,2}.fastp.fastq.gz
+#         logs/<SAMPLE>.{json,html,log}
+#         fastp_summary.tsv       샘플별 before/after 리드 수·Q30·중복률
 #
 #  실행 : bash 00_Shared/03_fastp/03_fastp.sh
 #         JOBS=8 THREADS=4 bash 00_Shared/03_fastp/03_fastp.sh
+#
+#  MIN_LEN(기본 50) 보다 짧아진 리드는 버린다.
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# config.sh 를 위로 올라가며 찾는다.
-# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
-# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
 _cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
-[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다 ($STEP_DIR=$$STEP_DIR)" >&2; exit 1; }
+[ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다" >&2; exit 1; }
 # shellcheck disable=SC1091
 source "$_cfg/config.sh"
 
@@ -94,3 +93,10 @@ PY
 NDONE=$(ls -1 "$OUT_DIR"/*_R2.fastp.fastq.gz 2>/dev/null | wc -l)
 log "DONE — ${NDONE}/${#SAMPLES[@]} samples -> $OUT_DIR"
 [ "$NDONE" -eq "${#SAMPLES[@]}" ] || log "주의: 끝나지 않은 샘플이 있습니다. $LOG_DIR/run.out 에서 FAIL 확인"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# fastp      : $(fastp --version 2>&1 | head -1)  ($(command -v fastp))"
+    echo "# 옵션       : --detect_adapter_for_pe --length_required $MIN_LEN -w $THREADS"
+    echo "# jobs       : JOBS=$JOBS THREADS=$THREADS"
+} > "$STEP_DIR/VERSIONS.txt"

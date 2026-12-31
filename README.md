@@ -21,7 +21,7 @@ Illumina paired-end 샷건 메타게놈 분석 **프로토콜**. 특정 과제�
 | [환경](#환경-conda-env) | conda env 11개 |
 | [참조 데이터](#참조-데이터) | DB 경로·준비 |
 | [MetaPhlAn DB 버전](#metaphlan-db-버전을-고정하는-이유) | **가장 중요한 설계 결정** |
-| [조립](#조립-metaspades-와-megahit) | metaSPAdes vs MEGAHIT |
+| [조립](#조립-metaspades) | 왜 metaSPAdes 하나인가 |
 | [도구 버전](#도구-버전) | 무엇을 왜 고정했나 |
 | [단위](#단위-rpkm-과-copiescell) | RPKM / copies/cell |
 | [최종 산출물](#최종-산출물) | 어떤 표가 남고 열이 뭔가 |
@@ -53,7 +53,7 @@ nohup bash run_all.sh > run_all.out 2>&1 &            # 00_Shared + 01_Read_base
 조립은 무겁기 때문에 기본에 들어 있지 않다. 따로 부른다.
 
 ```bash
-ASSEMBLER=megahit nohup bash run_all.sh asm > asm.out 2>&1 &
+nohup bash run_all.sh asm > asm.out 2>&1 &
 ```
 
 **다른 서버로 옮기려면** conda env 11개와 DB 를 따로 갖춰야 한다
@@ -117,8 +117,8 @@ ASSEMBLER=megahit nohup bash run_all.sh asm > asm.out 2>&1 &
 
 | 단계 | 도구 | 주 출력 |
 |---|---|---|
-| `01_assembly/` | **metaspades.sh** 또는 **megahit.sh** (골라서) | `<도구>/contigs/<S>.contigs.fa` |
-| `02_Quast/` | QUAST — 조립 품질 | `<도구>/report.html` |
+| `01_assembly/` | metaSPAdes — 샘플별 단독 조립 | `contigs/<S>.contigs.fa` |
+| `02_Quast/` | QUAST — 조립 품질 (샘플 전부 한 장에) | `report.html`, `transposed_report.tsv` |
 
 **예약 번호** — 아직 스크립트가 없는 단계. 번호만 잡아 두고, 디렉터리는 그 단계의 스크립트가
 생길 때 만든다 (빈 폴더는 안 만든다).
@@ -301,8 +301,7 @@ export ENV_METAPHLAN=metaphlan41            # env 이름이 다르면 여기만 
 | `humann` | HUMAnN 3.9 | `01_Read_based/02_humann`, `03_merge` |
 | `dbcan` | DIAMOND 2.2.8 | `01_Read_based/04_CARD_ARG`, `05_VFDB_VF` |
 | `microbecensus` | MicrobeCensus 1.1.0 | `01_Read_based/06_microbecensus` |
-| `spades43` | SPAdes 4.3.0 | `02_Assembly_based/01_assembly/metaspades.sh` |
-| `megahit` | MEGAHIT 1.2.9 | `02_Assembly_based/01_assembly/megahit.sh` |
+| `spades43` | SPAdes 4.3.0 | `02_Assembly_based/01_assembly` |
 | `quast` | QUAST 5.3.0 | `02_Assembly_based/02_Quast` |
 
 집계용 파이썬(pandas 필요)은 전용 env 를 만들지 않고 있는 걸 가리킨다.
@@ -374,23 +373,21 @@ humann/data/misc/humann3_sgb_map.Jun23.tsv   (12,020 SGB, 2024-03)
 
 ---
 
-## 조립: metaSPAdes 와 MEGAHIT
+## 조립: metaSPAdes
 
-`01_assembly/` 안에 스크립트가 **둘** 있다. 골라서 돌린다.
+**조립기는 metaSPAdes 하나다.** 고르는 설정은 없다.
 
 ```bash
-bash 02_Assembly_based/01_assembly/metaspades.sh   # 정확도·연속성 우선. 느리고 메모리를 많이 쓴다
-bash 02_Assembly_based/01_assembly/megahit.sh      # 속도·메모리 우선
+bash 02_Assembly_based/01_assembly/01_assembly.sh
 ```
 
-둘 다 돌리면 `02_Quast` 가 나란히 비교해 준다. `run_all.sh` 로 돌릴 때 어느 쪽을 부를지는
-`config.sh` 의 `ASSEMBLER` 가 정한다 (`metaspades` / `megahit` / `both`). `02_Quast` 는 이 값을
-보지 않고 **실제로 컨티그가 있는 조립기**를 알아서 찾는다 — 설정과 실제가 어긋나 엉뚱한 걸
-비교하는 일이 없게.
+MEGAHIT 은 빠르고 가볍지만 쓰지 않는다. 같은 과제 안에서 조립기를 섞으면 컨티그 특성이
+달라져 하류(MAG binning, 존재비 정량, plasmid·virus 판정)의 비교가 흔들린다. 어차피 MAG 까지
+갈 거면 metaSPAdes 를 쓰게 되므로 처음부터 이쪽으로 통일한다.
 
 얕은 시료에서는 MEGAHIT 의 N50 이 더 높게 나오기도 한다 (커버리지가 낮으면 metaSPAdes 의
-오류 교정이 불리하다). 깊이가 충분해지면 보통 뒤집힌다. 어느 쪽이 이 데이터에 맞는지는
-`both` 로 한 번 돌려 `02_Quast` 로 확인하는 게 제일 확실하다.
+오류 교정이 불리하다). 깊이가 충분해지면 보통 뒤집힌다. 그래도 조립기를 바꾸지는 않는다 —
+한 과제 안의 일관성이 N50 몇 kb 보다 중요하다.
 
 **co-assembly 가 아니라 샘플별 단독 조립이다.** 여러 샘플을 합쳐 조립하면 균주가 섞여
 키메라 컨티그가 늘어난다. 샘플별로 조립하고, 필요하면 나중에 묶는 쪽이 안전하다.
@@ -516,10 +513,10 @@ sample  read_pairs  ARG_hit_reads  ARG_rpkm_total  VF_hit_reads  VF_rpkm_total  
 
 | 파일 | 내용 |
 |---|---|
-| `01_assembly/<도구>/contigs/<샘플>.contigs.fa` | 최종 컨티그 (`MIN_CONTIG` 이상, 이름에 샘플명) |
-| `01_assembly/<도구>/assembly_stats.tsv` | contigs, total_bp, longest_bp, N50, ≥5kb, ≥50kb |
-| `02_Quast/<도구>/report.html` | QUAST 보고서 |
-| `02_Quast/assembly_comparison.tsv` | 두 조립기를 돌렸으면 나란히 비교 |
+| `01_assembly/contigs/<샘플>.contigs.fa` | 최종 컨티그 (`MIN_CONTIG` 이상, 이름에 샘플명) |
+| `01_assembly/assembly_stats.tsv` | contigs, total_bp, longest_bp, N50, ≥5kb, ≥50kb |
+| `02_Quast/report.html` | QUAST 보고서 — 샘플 전부가 한 장에 |
+| `02_Quast/transposed_report.tsv` | 샘플이 행 — 표로 쓰기 편한 쪽 |
 
 ---
 
@@ -582,7 +579,7 @@ logs/run_<날짜>_<시각>.log          run_all.sh 통합 로그 (모든 단계)
 
 `VERSIONS.txt` 는 단계가 끝날 때마다 다시 쓴다. **논문에 적을 버전·파라미터는 여기서
 긁어오면 된다** — 기억이나 이 README 가 아니라, 그때 실제로 돈 값이다.
-조립은 한 디렉터리에 조립기가 둘이라 `VERSIONS.metaspades.txt` 처럼 도구별로 나뉜다.
+모든 단계가 남긴다 — 00_Shared 5개, 01_Read_based 7개, 02_Assembly_based 2개.
 
 ---
 
@@ -628,10 +625,6 @@ HUMAnN 은 단일 파일 입력만 받아서 R1+R2 를 합친다 → 샘플당 �
 없으면 자동). 메모리 때문이면 `ASM_MEM_GB` 를 올리거나 `ASM_JOBS` 를 줄인다. metaSPAdes 는
 상한을 넘으면 스스로 멈추므로 **상한을 꼭 둘 것** — 안 두면 서버를 OOM 으로 죽인다.
 
-**MEGAHIT 이 `output directory already exists` 로 거부한다**
-실패한 찌꺼기가 남아 있는 것이다. 스크립트가 재실행 시 알아서 지우고 처음부터 돌린다
-(MEGAHIT 은 metaSPAdes 와 달리 이어서 돌리기를 지원하지 않는다).
-
 **`ERROR: 알 수 없는 단계: <이름>`**
 `bash run_all.sh list` 로 이름을 확인한다. 오타는 **돌리기 전에** 전부 걸러낸다 —
 10번째 단계에서 오타로 멈추면 앞의 몇 시간이 아깝기 때문이다.
@@ -657,7 +650,6 @@ Chan_Shotgun_pipeline/
 │   └── setup_databases.sh      DB 점검·생성 (check / vfdb / komap / host)
 ├── lib/                        여러 단계가 함께 쓰는 부분
 │   ├── diamond_reads.sh        04_CARD_ARG·05_VFDB_VF 공용 DIAMOND 실행부
-│   ├── assembly_common.sh      metaspades.sh·megahit.sh 공용부
 │   ├── contig_filter.py        컨티그 길이 필터 + 샘플명 붙이기
 │   └── assembly_stats.py       조립 요약표 (contigs, N50, …)
 ├── input/                      (gitignore) 리드 링크
@@ -680,7 +672,7 @@ Chan_Shotgun_pipeline/
 │   └── 07_percell/
 │
 └── 02_Assembly_based/
-    ├── 01_assembly/            metaspades.sh / megahit.sh — 골라서 쓴다
+    ├── 01_assembly/            01_assembly.sh — metaSPAdes
     └── 02_Quast/
         (03_dbcan, 04_mapping, 05_CARD_ARG, 06_VFDB_VF,
          07_MAG, 08_genomad, 09_Plasmid, 10_Virus 는 번호만 예약)
