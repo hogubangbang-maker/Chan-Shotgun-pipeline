@@ -65,7 +65,7 @@ export D_MC=$D_READ/06_microbecensus
 export D_PERCELL=$D_READ/07_percell
 
 # -- 02_Assembly_based --
-export D_ASM=$D_ASMB/01_assembly        # metaspades.sh / megahit.sh
+export D_ASM=$D_ASMB/01_assembly        # metaSPAdes. 컨티그는 $D_ASM/contigs
 export D_QUAST=$D_ASMB/02_Quast
 
 # -- 02_Assembly_based 예약 번호 (아직 스크립트 없음) --
@@ -127,7 +127,6 @@ export ENV_MC=${ENV_MC:-microbecensus}                # MicrobeCensus
 export ENV_FASTQC=${ENV_FASTQC:-fastqc}               # FastQC
 export ENV_MULTIQC=${ENV_MULTIQC:-multiqc}            # MultiQC
 export ENV_SPADES=${ENV_SPADES:-spades43}             # SPAdes (metaSPAdes)
-export ENV_MEGAHIT=${ENV_MEGAHIT:-megahit}            # MEGAHIT
 export ENV_QUAST=${ENV_QUAST:-quast}                  # QUAST
 
 # 집계용 python (pandas 필요). 전용 env 를 만들 필요는 없고, 있는 걸 가리키면 된다.
@@ -226,18 +225,12 @@ export DMND_BLOCK=${DMND_BLOCK:-4}       # DIAMOND -b     block size (메모리 
 export MIN_AA=${MIN_AA:-25}              # 집계 시 최소 정렬 길이 (aa)
 
 # ---- 어셈블리 (02_Assembly_based/01_assembly) --------------------------------
-# 조립기는 스크립트가 따로 있다. 직접 돌릴 거면 원하는 쪽을 실행하면 된다:
-#    bash 02_Assembly_based/01_assembly/metaspades.sh
-#    bash 02_Assembly_based/01_assembly/megahit.sh
+# **조립기는 metaSPAdes 하나로 고정한다.** 고르는 설정은 없다.
+#    bash 02_Assembly_based/01_assembly/01_assembly.sh
 #
-# 아래 값은 **run_all.sh 가 어느 쪽을 부를지만** 정한다. 02_Quast 는 이 값을
-# 보지 않고 실제로 컨티그가 있는 조립기를 알아서 찾는다 (설정과 실제가 어긋나
-# 엉뚱한 걸 비교하는 일이 없게).
-#   metaspades : 정확도·컨티그 연속성이 높다. 느리고 메모리를 많이 쓴다
-#                (샘플당 수백 GB·수 시간이 드는 경우가 흔하다). MAG 까지 갈 거면 이쪽
-#   megahit    : 빠르고 가볍다. 깊은 시료나 메모리가 빠듯할 때
-#   both       : 둘 다 돌려 비교한다 (02_Quast 가 나란히 보여준다)
-export ASSEMBLER=${ASSEMBLER:-metaspades}
+# MEGAHIT 은 빠르고 가볍지만, 같은 과제 안에서 조립기를 섞으면 컨티그 특성이
+# 달라져 하류(MAG binning, 존재비 정량, plasmid·virus 판정)의 비교가 흔들린다.
+# 어차피 MAG 까지 갈 거면 metaSPAdes 를 쓰게 되므로 처음부터 이쪽으로 통일한다.
 
 # 조립에 넣을 최소 컨티그 길이. 짧은 조각은 하류 분석에서 잡음이 된다.
 # MAG binning 까지 갈 거면 1500 이 흔한 선택이고, 유전자 예측만이면 1000 이면 된다.
