@@ -58,10 +58,7 @@ declare -A STEPS=(
 )
 
 # ---- 실행 순서 ---------------------------------------------------------------
-# fastqc 와 multiqc 는 일부러 전처리 **뒤에** 한 번 더 돈다. fastqc 는 그 시점에
-# 있는 리드를 전부 보므로, 처음에는 raw 만, 두 번째에는 trimmed·clean 까지 채운다.
-# 이미 만든 보고서는 건너뛰므로 낭비가 없다. 그래야 MultiQC 한 장에
-# raw → trimmed → clean 이 다 들어간다.
+# fastqc 가 두 번 들어간다 — raw 를 보고, 전처리 뒤 trimmed·clean 까지 채운다.
 SHARED_ORDER=(fastqc fastp host_removal fastqc multiqc)
 READ_ORDER=(metaphlan humann merge card vfdb microbecensus percell summary)
 

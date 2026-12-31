@@ -2,26 +2,18 @@
 # =============================================================================
 #  02_Assembly_based/02_Quast  QUAST — 조립 품질 평가
 #
-#  01_assembly 가 만든 컨티그를 평가한다. 샘플을 한 번에 넣어 **한 보고서에
-#  나란히** 놓는다 — 샘플 50개면 report.html 한 장에 50열이 들어간다.
-#
-#  **참조 유전체 없이 돌린다 (reference-free).** 메타게놈에는 "정답" 유전체가
-#  없다. metaquast 의 참조 자동 검색은 네트워크로 유전체를 내려받아 결과를
-#  바꾸므로 프로토콜에서는 쓰지 않는다. 그래서 오염·오조립 지표(misassembly,
-#  genome fraction)는 나오지 않고, 연속성 지표(N50, 길이 분포)만 나온다.
-#  이것이 메타게놈 조립 비교에서 실제로 쓰는 지표다.
-#
 #  입력 : 01_assembly/contigs/<SAMPLE>.contigs.fa
-#  출력 : 02_Quast/report.html             ← 브라우저로 열어 비교 (샘플이 열)
-#         02_Quast/report.tsv                 지표=행, 샘플=열
-#         02_Quast/transposed_report.tsv      샘플=행 — 표로 쓰기 편한 쪽
-#         02_Quast/VERSIONS.txt
+#  출력 : report.html                 ← 샘플 전부가 한 장에
+#         transposed_report.tsv       샘플=행, 표로 쓸 때
 #
 #  실행 : bash 02_Assembly_based/02_Quast/02_Quast.sh
+#
+#  **참조 유전체 없이 돈다.** 메타게놈에는 정답 유전체가 없고, metaquast 의
+#  참조 자동 검색은 네트워크로 유전체를 받아 결과를 바꾼다. 그래서 misassembly·
+#  genome fraction 은 안 나오고 연속성 지표(N50, 길이 분포)만 나온다.
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# config.sh 를 위로 올라가며 찾는다.
 _cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
 [ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다" >&2; exit 1; }
 # shellcheck disable=SC1091

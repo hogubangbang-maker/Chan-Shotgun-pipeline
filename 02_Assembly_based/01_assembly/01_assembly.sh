@@ -2,38 +2,24 @@
 # =============================================================================
 #  02_Assembly_based/01_assembly  metaSPAdes — 샘플별 단독 조립
 #
-#  이 프로토콜의 조립기는 **metaSPAdes 하나**다. MEGAHIT 은 쓰지 않는다.
-#  둘을 섞으면 같은 과제 안에서 컨티그 특성이 달라져 하류(MAG binning, 존재비
-#  정량, plasmid·virus 판정)의 비교가 흔들린다. 속도를 얻는 대신 치르는 값이
-#  크고, 어차피 MAG 까지 갈 거면 metaSPAdes 를 쓰게 된다.
-#
-#  느리고 메모리를 많이 쓴다 (샘플당 수 시간, 수십~수백 GB 가 흔하다).
-#  ASM_JOBS x ASM_MEM_GB 가 서버 메모리를 넘지 않게 할 것 — 공유 서버다.
-#
-#  **co-assembly 가 아니라 샘플별 조립이다.** 여러 샘플을 합쳐 조립하면 균주가
-#  섞여 키메라 컨티그가 늘어난다. 샘플별로 조립하고 필요하면 나중에 묶는 쪽이
-#  일반적으로 안전하다.
-#
-#  **scaffolds 가 아니라 contigs 를 쓴다.** scaffold 는 N 으로 이어붙인 추정이라
-#  유전자 예측·binning 에서 가짜 접합을 만든다. metaSPAdes 는 둘 다 내놓지만
-#  이 프로토콜은 contigs.fasta 만 하류로 넘긴다.
-#
-#  입력 : 00_Shared/04_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
-#  출력 : 01_assembly/spades/<SAMPLE>/contigs.fasta        SPAdes 원본
-#         01_assembly/contigs/<SAMPLE>.contigs.fa          길이 거른 것 ← 하류 입력
-#         01_assembly/assembly_stats.tsv                   요약표
-#         01_assembly/VERSIONS.txt
+#  입력 : 04_host_removal/fastq/<SAMPLE>_clean_R{1,2}.fastq.gz
+#  출력 : contigs/<SAMPLE>.contigs.fa      ← 하류 입력 (길이 거른 것)
+#         spades/<SAMPLE>/                 SPAdes 원본
+#         assembly_stats.tsv
 #
 #  실행 : bash 02_Assembly_based/01_assembly/01_assembly.sh
 #         ASM_JOBS=4 ASM_THREADS=8 bash 02_Assembly_based/01_assembly/01_assembly.sh
 #
-#  이미 끝난 샘플은 건너뛰므로, 중간에 멈췄다 다시 돌려도 된다.
+#  **느리고 메모리를 많이 쓴다** — 샘플당 수 시간, 수십~수백 GB 가 흔하다.
+#  ASM_JOBS x ASM_MEM_GB 가 서버 메모리를 넘지 않게 할 것 (공유 서버다).
+#  중간에 멈추면 다시 실행하면 된다 — 끝난 샘플은 건너뛰고, 끊긴 샘플은 이어서 간다.
+#
+#  co-assembly 가 아니라 샘플별 조립이다. 합쳐 조립하면 균주가 섞여 키메라
+#  컨티그가 늘어난다. scaffolds 가 아니라 contigs 만 하류로 넘긴다.
+#  컨티그 이름에는 샘플명이 붙고(<샘플>_<원래이름>), MIN_CONTIG 미만은 버린다.
 # =============================================================================
 set -eo pipefail
 STEP_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# config.sh 를 위로 올라가며 찾는다.
-# 경로를 ../.. 처럼 세어서 지정하면 디렉터리를 한 겹 옮길 때마다 조용히 깨진다
-# (이 저장소가 실제로 그 버그로 전 스크립트가 안 돌던 적이 있다).
 _cfg=$STEP_DIR; while [ "$_cfg" != / ] && [ ! -f "$_cfg/config.sh" ]; do _cfg=$(dirname "$_cfg"); done
 [ -f "$_cfg/config.sh" ] || { echo "ERROR: config.sh 를 찾을 수 없습니다" >&2; exit 1; }
 # shellcheck disable=SC1091
@@ -65,8 +51,6 @@ log "  메모리 상한 합계 ${TOTAL_MEM}GB / 서버 ${SERVER_MEM}GB"
 [ "$TOTAL_MEM" -le "$SERVER_MEM" ] \
     || log "  *** 경고: 메모리 상한 합계가 서버 총량을 넘습니다. ASM_JOBS 를 줄이세요. ***"
 
-# run_one 은 xargs 아래 **별도 프로세스**에서 돈다. 거기서 읽는 변수는 전부
-# export 돼 있어야 한다 (안 그러면 빈 값으로 조용히 돌아간다 — 실제로 겪었다).
 export SPADES IN_DIR RAW_ROOT OUT_DIR LOG_DIR LIB_DIR
 export MIN_CONTIG ASM_THREADS ASM_MEM_GB ASM_TMP NICE TASKSET CONDA_BASE
 
@@ -102,18 +86,11 @@ run_one () {
        && [ -s "$out/contigs.fasta" ]
     then
         echo -n "$s: "
-        # 길이 거르고 컨티그 이름에 샘플명을 붙인다 (<샘플>_<원래이름>).
-        # 여러 샘플 컨티그를 한곳에 모아도 출처를 잃지 않는다.
         python3 -I "$LIB_DIR/contig_filter.py" "$out/contigs.fasta" "$final" "$s" "$MIN_CONTIG"
-        # 중간 산출물은 매우 크다 (K-mer 폴더가 샘플당 수십 GB). 컨티그를 확보했으면 지운다.
+        # 중간 산출물 정리 (K-mer 폴더만 샘플당 수십 GB).
         rm -rf "$out"/{K??,K???,tmp,misc,corrected} 2>/dev/null || true
-        # before_rr / first_pe_contigs 는 조립 과정의 중간 FASTA 다. 하류에서 아무도
-        # 읽지 않고, 합쳐서 contigs.fasta 의 2~3배가 된다 (샘플당 수백 MB~GB).
         rm -f "$out"/{before_rr.fasta,first_pe_contigs.fasta} 2>/dev/null || true
-        # **scaffolds 와 assembly_graph 는 남긴다.** 이 파이프라인은 쓰지 않지만,
-        # 용량이 contigs 와 비슷한 수준이고 graph 기반 분석(plasmid·virus 의 원형
-        # 판정, 균주 분리)에서 다시 필요해지는 일이 실제로 있다. 지우면 조립을
-        # 통째로 다시 돌려야 하므로 그 비용이 디스크값보다 크다.
+        # scaffolds 와 assembly_graph 는 남긴다 (graph 기반 분석에서 다시 쓴다).
         [ -n "$tmp" ] && rm -rf "$tmp"
     else
         echo "$s FAIL (log: $LOG_DIR/${s}.metaspades.log)"
