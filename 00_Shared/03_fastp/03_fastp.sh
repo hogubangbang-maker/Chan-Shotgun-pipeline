@@ -94,3 +94,10 @@ PY
 NDONE=$(ls -1 "$OUT_DIR"/*_R2.fastp.fastq.gz 2>/dev/null | wc -l)
 log "DONE — ${NDONE}/${#SAMPLES[@]} samples -> $OUT_DIR"
 [ "$NDONE" -eq "${#SAMPLES[@]}" ] || log "주의: 끝나지 않은 샘플이 있습니다. $LOG_DIR/run.out 에서 FAIL 확인"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# fastp      : $(fastp --version 2>&1 | head -1)  ($(command -v fastp))"
+    echo "# 옵션       : --detect_adapter_for_pe --length_required $MIN_LEN -w $THREADS"
+    echo "# jobs       : JOBS=$JOBS THREADS=$THREADS"
+} > "$STEP_DIR/VERSIONS.txt"

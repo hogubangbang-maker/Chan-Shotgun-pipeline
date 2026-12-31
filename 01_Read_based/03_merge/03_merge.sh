@@ -185,3 +185,11 @@ PY
 
 log "DONE -> $OUT"
 ls -la "$OUT" | tail -n +2
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# humann_join_tables / humann_renorm_table : $HUM_BIN"
+    echo "# merge_metaphlan_tables                   : $MPA_BIN"
+    echo "# KO 매핑    : ${KO_MAP:-(없음 — KO 변환 건너뜀)}"
+    echo "# 정규화     : CPM (humann_renorm_table --units cpm)"
+} > "$STEP_DIR/VERSIONS.txt"

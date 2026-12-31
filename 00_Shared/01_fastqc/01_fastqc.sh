@@ -93,3 +93,9 @@ for t in raw trimmed clean; do
     [ -d "$STEP_DIR/$t" ] && log "  $t: $(ls -1 "$STEP_DIR/$t"/*_fastqc.html 2>/dev/null | wc -l)개"
 done
 log "한 장으로 모으려면: bash 00_Shared/02_multiqc/02_multiqc.sh"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# fastqc     : $(fastqc --version 2>&1 | head -1)  ($(command -v fastqc))"
+    echo "# 대상       : raw / trimmed / clean (있는 것만)"
+} > "$STEP_DIR/VERSIONS.txt"

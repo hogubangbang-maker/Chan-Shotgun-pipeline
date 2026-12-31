@@ -59,3 +59,9 @@ RPT=$(ls -1 "$STEP_DIR"/*multiqc_report.html 2>/dev/null | head -1)
 [ -s "$RPT" ] || { echo "ERROR: 보고서가 만들어지지 않았습니다 — $STEP_DIR/multiqc.log 확인" >&2; exit 1; }
 log "DONE -> $RPT"
 grep -E "Found|samples" "$STEP_DIR/multiqc.log" | tail -5 || true
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# multiqc    : $(multiqc --version 2>&1 | head -1)  ($(command -v multiqc))"
+    echo "# 입력 경로  : ${SRCS[*]}"
+} > "$STEP_DIR/VERSIONS.txt"

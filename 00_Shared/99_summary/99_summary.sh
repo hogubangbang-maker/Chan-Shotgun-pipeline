@@ -32,3 +32,9 @@ export REPO D_SUMMARY
 PY_SCRIPT=$STEP_DIR/$(basename "${BASH_SOURCE[0]}" .sh).py
 require_path "$PY_SCRIPT" "집계 스크립트"
 run_nice "$PY_PANDAS" -I "$PY_SCRIPT" 2>&1 | tee "$D_SUMMARY/run.out"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# python     : $PY_PANDAS"
+    echo "# 이 단계는 집계만 한다 — 자동으로 제외하는 샘플은 없다."
+} > "$STEP_DIR/VERSIONS.txt"

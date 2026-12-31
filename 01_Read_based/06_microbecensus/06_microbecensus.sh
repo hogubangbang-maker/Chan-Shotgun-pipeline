@@ -113,3 +113,11 @@ print(f"요약표: {out}  ({len(rows)} samples)")
 PY
 
 log "DONE -> $STEP_DIR/microbecensus_summary.tsv"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# microbecensus : $MC_SCRIPT"
+    echo "# python        : $MC_PY"
+    echo "# 사용 리드 수  : MC_NREADS=$MC_NREADS"
+    echo "#   (GE = genome equivalents. 07_percell 의 copies/cell 분모다)"
+} > "$STEP_DIR/VERSIONS.txt"

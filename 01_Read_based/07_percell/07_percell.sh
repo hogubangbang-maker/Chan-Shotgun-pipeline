@@ -40,3 +40,12 @@ PY_SCRIPT=$STEP_DIR/$(basename "${BASH_SOURCE[0]}" .sh).py
 require_path "$PY_SCRIPT" "집계 스크립트"
 run_nice "$PY_PANDAS" -I "$PY_SCRIPT" 2>&1 | tee "$LOG_DIR/run.out"
 log "DONE -> $OUT_TABLES"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# python     : $PY_PANDAS"
+    echo "# 최소 정렬  : MIN_AA=$MIN_AA aa"
+    echo "# 제외 ARO   : ${EXCLUDE_ARO:-(없음)}"
+    echo "# hit 선별   : 리드당 bitscore 최고 1개"
+    echo "# 단위       : RPKM (04·05 만 있으면) + copies/cell (06 의 GE 필요)"
+} > "$STEP_DIR/VERSIONS.txt"

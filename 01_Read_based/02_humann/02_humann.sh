@@ -169,3 +169,15 @@ rmdir "$TMP_BASE" 2>/dev/null || true
 NDONE=$(ls -1 "$OUT_BASE"/*/*_pathabundance.tsv 2>/dev/null | wc -l)
 log "DONE — ${NDONE}/${#SAMPLES[@]} samples (총 $(( ($(date +%s) - START) / 60 ))분) -> $OUT_BASE"
 [ "$NDONE" -eq "${#SAMPLES[@]}" ] || log "주의: 끝나지 않은 샘플이 있습니다. $LOG_DIR/run.out 에서 FAIL 확인"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# humann     : $(humann --version 2>&1 | head -1)  ($(command -v humann))"
+    echo "# nucleotide : ${HUMANN_NUC_DB:-(HUMAnN 기본 경로)}"
+    echo "# protein    : ${HUMANN_PROT_DB:-(HUMAnN 기본 경로)}"
+    echo "# 분류 프로필: $MPA_DIR  (--taxonomic-profile 로 재사용, MetaPhlAn 재실행 안 함)"
+    # 이 스크립트는 HUMANN_JOBS/HUMANN_THREADS 를 JOBS/THREADS 로 받아 쓴다.
+    # 원래 이름을 그대로 찍으면 기본값으로 돌았을 때 빈 칸이 나온다.
+    echo "# jobs       : HUMANN_JOBS=$JOBS x HUMANN_THREADS=$THREADS"
+    echo "# 디스크 하한: ${MIN_DISK_GB}GB"
+} > "$STEP_DIR/VERSIONS.txt"

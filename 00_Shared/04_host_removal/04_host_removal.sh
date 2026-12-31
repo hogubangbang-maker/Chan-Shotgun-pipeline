@@ -62,6 +62,12 @@ if [ -z "${HOST_BT2_IDX:-}" ]; then
             printf '%s\t%s\tNA\t%s\t100.00\n' "$s" "$n" "$n"
         done
     } > "$STEP_DIR/host_removal_summary.tsv"
+    # 건너뛴 경우에도 기록은 남긴다 — "숙주 제거를 안 했다" 자체가
+    # 방법에 적어야 할 사실이다.
+    {   print_versions
+        echo "# bowtie2    : (실행 안 함 — HOST_BT2_IDX 가 비어 있음)"
+        echo "# 처리       : 03_fastp 결과를 _clean_R{1,2} 이름으로 심볼릭 링크"
+    } > "$STEP_DIR/VERSIONS.txt"
     log "DONE (건너뜀, 링크 ${#SAMPLES[@]} samples) -> $OUT_DIR"
     exit 0
 fi
@@ -139,3 +145,13 @@ NDONE=$(ls -1 "$OUT_DIR"/*_clean_R2.fastq.gz 2>/dev/null | wc -l)
 log "DONE — ${NDONE}/${#SAMPLES[@]} samples -> $OUT_DIR"
 log "요약표: $STEP_DIR/host_removal_summary.tsv"
 [ "$NDONE" -eq "${#SAMPLES[@]}" ] || log "주의: 끝나지 않은 샘플이 있습니다. $LOG_DIR/run.out 에서 FAIL 확인"
+
+# ---- 이 단계가 실제로 쓴 버전·파라미터 기록 ----
+{   print_versions
+    echo "# bowtie2    : $(bowtie2 --version 2>&1 | head -1)  ($(command -v bowtie2))"
+    echo "# samtools   : $(samtools --version 2>&1 | head -1)"
+    echo "# index      : $HOST_BT2_IDX"
+    echo "# 옵션       : bowtie2 $BT2_OPTS --mm -p $THREADS | samtools fastq -f 12 -n"
+    echo "#              (-f 12 = 양쪽 다 unmapped 인 쌍만 남긴다)"
+    echo "# jobs       : JOBS=$JOBS THREADS=$THREADS"
+} > "$STEP_DIR/VERSIONS.txt"
